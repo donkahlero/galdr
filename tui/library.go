@@ -10,8 +10,6 @@ import (
 )
 
 var (
-	blurredBorderColor = lipgloss.Color("240")
-
 	artistBoxStyle = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(lipgloss.Color("63")).
@@ -145,9 +143,9 @@ func (l library) View() tea.View {
 	trackBox := trackBoxStyle.Width(l.width - l.artistWidth).Height(l.height)
 
 	if l.trackFocused {
-		artistBox = artistBox.BorderForeground(blurredBorderColor)
+		artistBox = artistBox.BorderForeground(inactiveColor)
 	} else {
-		trackBox = trackBox.BorderForeground(blurredBorderColor)
+		trackBox = trackBox.BorderForeground(inactiveColor)
 	}
 
 	res := lipgloss.JoinHorizontal(

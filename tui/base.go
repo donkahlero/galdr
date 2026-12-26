@@ -11,37 +11,42 @@ import (
 )
 
 var (
-	highlightColor = lipgloss.Color("201")
-
-	inactiveTabBorder = tabBorderWithBottom("┴", "─", "┴")
 	activeTabBorder   = tabBorderWithBottom("┘", " ", "└")
+	inactiveTabBorder = tabBorderWithBottom("┴", "─", "┴")
 
-	doc = lipgloss.NewStyle().
-		Padding(1, 2, 1, 2)
-	inactiveTab = lipgloss.NewStyle().
-			Border(inactiveTabBorder, true).
+	baseStyle = lipgloss.NewStyle().
+			Padding(1, 2, 1, 2)
+	mainFrameStyle = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			UnsetBorderTop().
+			BorderForeground(highlightColor).
+			Padding(1, 2).
+			Align(lipgloss.Center)
+	activeTabStyle = lipgloss.NewStyle().
+			Border(activeTabBorder, true).
 			BorderForeground(highlightColor).
 			Padding(0, 1)
-	activeTab = inactiveTab.
-			Border(activeTabBorder, true)
-	window = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		UnsetBorderTop().
-		BorderForeground(highlightColor).
-		Padding(1, 2).
-		Align(lipgloss.Center)
-	tabGap = lipgloss.NewStyle().Foreground(highlightColor)
-	popup  = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(highlightColor).
-		Padding(1, 2)
+	inactiveTabStyle = activeTabStyle.
+				Border(inactiveTabBorder, true)
+	popupStyle = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(highlightColor).
+			Padding(1, 2)
+	playerBoxStyle = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(highlightColor).
+			Padding(1, 1).
+			Margin(0, 0)
 
-	tabRowHeight = lipgloss.Height(inactiveTab.Render(""))
+	tabGap       = lipgloss.NewStyle().Foreground(highlightColor)
+	tabRowHeight = lipgloss.Height(activeTabStyle.Render(""))
 )
 
 type base struct {
 	width  int
 	height int
+
+	playerHeight int
 
 	popup tea.Model
 
@@ -55,11 +60,9 @@ func Base() base {
 		tabName: []string{
 			"Library",
 			"iPod",
-			"Test",
 		},
 		tabContent: []tea.Model{
 			Library(),
-			ipod{},
 			ipod{},
 		},
 	}
@@ -93,11 +96,13 @@ func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		b.width = msg.Width
 		b.height = msg.Height
 
+		b.playerHeight = max(playerBoxStyle.GetVerticalFrameSize()+1, msg.Height-msg.Height/8*7)
+
 		w, h := b.windowSize()
 
 		childMsg := tea.WindowSizeMsg{
-			Width:  max(0, w-window.GetHorizontalFrameSize()),
-			Height: max(0, h-window.GetVerticalFrameSize()),
+			Width:  max(0, w-mainFrameStyle.GetHorizontalFrameSize()),
+			Height: max(0, h-mainFrameStyle.GetVerticalFrameSize()-b.playerHeight),
 		}
 
 		return b, b.updateAllTabs(childMsg)
@@ -170,11 +175,13 @@ func (b base) updateFocused(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (b base) View() tea.View {
 	w, h := b.windowSize()
 
+	h -= b.playerHeight
+
 	var renderedTabs []string
 	tabsWidth := 0
 
 	for _, t := range b.tabName {
-		tabsWidth += lipgloss.Width(inactiveTab.Render(t))
+		tabsWidth += lipgloss.Width(inactiveTabStyle.Render(t))
 	}
 
 	gapWidth := w - tabsWidth
@@ -184,9 +191,9 @@ func (b base) View() tea.View {
 		isFirst, isLast, isActive := i == 0, i == len(b.tabName)-1, i == b.tabActive
 
 		if isActive {
-			style = activeTab
+			style = activeTabStyle
 		} else {
-			style = inactiveTab
+			style = inactiveTabStyle
 		}
 		border, _, _, _, _ := style.GetBorder()
 		if isFirst && isActive {
@@ -212,15 +219,20 @@ func (b base) View() tea.View {
 	}
 
 	row := lipgloss.JoinHorizontal(lipgloss.Bottom, renderedTabs...)
-	content := window.
+	content := mainFrameStyle.
 		Width(max(w, tabsWidth)).
 		Height(h).
 		Render(b.tabContent[b.tabActive].View().Content)
 
-	view := doc.Render(lipgloss.JoinVertical(lipgloss.Left, row, content))
+	player := playerBoxStyle.
+		Width(max(w, tabsWidth)).
+		Height(b.playerHeight).
+		Render("")
+
+	view := baseStyle.Render(lipgloss.JoinVertical(lipgloss.Left, row, content, player))
 
 	if b.popup != nil {
-		view = overlayCentered(view, popup.Render(b.popup.View().Content))
+		view = overlayCentered(view, popupStyle.Render(b.popup.View().Content))
 	}
 
 	v := tea.NewView(view)
@@ -231,8 +243,8 @@ func (b base) View() tea.View {
 
 // windowSize returns the outer size of the window below the tab row.
 func (b base) windowSize() (int, int) {
-	return max(0, b.width-doc.GetHorizontalFrameSize()),
-		max(0, b.height-doc.GetVerticalFrameSize()-tabRowHeight)
+	return max(0, b.width-baseStyle.GetHorizontalFrameSize()),
+		max(0, b.height-baseStyle.GetVerticalFrameSize()-tabRowHeight)
 }
 
 type jellyfinReadyMsg struct {
