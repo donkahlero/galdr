@@ -4,7 +4,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/donkahlero/jellypod/config"
-	"github.com/donkahlero/jellypod/player"
 	"github.com/donkahlero/jellypod/tui"
 )
 
@@ -13,12 +12,12 @@ func main() {
 		panic(err)
 	}
 
-	p, err := player.New()
+	base, err := tui.Base()
 	if err != nil {
 		panic(err)
 	}
 
-	if _, err := tea.NewProgram(tui.Base(p)).Run(); err != nil {
+	if _, err := tea.NewProgram(base).Run(); err != nil {
 		panic(err)
 	}
 }

@@ -65,7 +65,6 @@ func (l library) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		l.artistWidth = l.width / 4
 
-		// Box size minus border (2) and padding (2).
 		l.artistList.SetSize(l.artistWidth-4, l.height-4)
 		l.trackList.SetSize(l.width-l.artistWidth-4, l.height-4)
 

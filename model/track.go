@@ -11,16 +11,12 @@ import (
 var _ list.DefaultItem = (*Track)(nil)
 
 type Track struct {
-	ID   uuid.UUID
-	Name string
-	// Number and Disc are 0 if unknown.
-	Number int
-	Disc   int
-	// FileName includes the extension, e.g. "01 Thunderstruck.flac". Set by Download.
-	FileName string
-	// Data holds the file content. Set by Download.
-	Data []byte
-	//
+	ID          uuid.UUID
+	Name        string
+	Number      int
+	Disc        int
+	FileName    string
+	Data        []byte
 	Stream      io.ReadCloser
 	ContentType string
 }

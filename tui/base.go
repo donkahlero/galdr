@@ -8,8 +8,6 @@ import (
 
 	"github.com/donkahlero/jellypod/config"
 	"github.com/donkahlero/jellypod/jellyfin"
-	"github.com/donkahlero/jellypod/model"
-	"github.com/donkahlero/jellypod/player"
 )
 
 var (
@@ -48,8 +46,7 @@ type base struct {
 	width  int
 	height int
 
-	player       player.Player
-	playerErr    error
+	playerBar    tea.Model
 	playerHeight int
 
 	popup tea.Model
@@ -59,9 +56,14 @@ type base struct {
 	tabContent []tea.Model
 }
 
-func Base(p player.Player) base {
+func Base() (base, error) {
+	playerBar, err := PlayerBar()
+	if err != nil {
+		return base{}, err
+	}
+
 	ret := base{
-		player: p,
+		playerBar: playerBar,
 		tabName: []string{
 			"Library",
 			"iPod",
@@ -76,7 +78,7 @@ func Base(p player.Player) base {
 		ret.popup = ConfigWizard()
 	}
 
-	return ret
+	return ret, nil
 }
 
 func (b base) Init() tea.Cmd {
@@ -91,6 +93,8 @@ func (b base) Init() tea.Cmd {
 	} else {
 		cmds = append(cmds, connectJellyfin)
 	}
+
+	cmds = append(cmds, b.playerBar.Init())
 
 	return tea.Batch(cmds...)
 }
@@ -110,21 +114,18 @@ func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			Height: max(0, h-mainFrameStyle.GetVerticalFrameSize()-b.playerHeight),
 		}
 
-		return b, b.updateAllTabs(childMsg)
+		var playerBarCmd tea.Cmd
+		b.playerBar, playerBarCmd = b.playerBar.Update(tea.WindowSizeMsg{
+			Width:  max(0, w-playerBoxStyle.GetHorizontalFrameSize()),
+			Height: max(0, b.playerHeight-playerBoxStyle.GetVerticalFrameSize()),
+		})
+
+		return b, tea.Batch(b.updateAllTabs(childMsg), playerBarCmd)
 	case configSavedMsg:
 		b.popup = nil
 
 		return b, connectJellyfin
-	case model.PlayTrackMessage:
-		b.playerErr = b.player.Play(msg.Stream, msg.MediaType)
-
-		return b, nil
-	case model.ErrMsg:
-		b.playerErr = msg.Err
-
-		return b, nil
 	case jellyfinErrMsg:
-		// Most likely wrong credentials, so let the user fix the config.
 		wizard := ConfigWizard()
 		wizard.err = msg.err.Error()
 		b.popup = wizard
@@ -152,14 +153,15 @@ func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return b.updateFocused(msg)
 	}
 
-	// Everything except key presses goes to all tabs, so inactive tabs don't
-	// miss results like the Jellyfin client or loaded data.
 	var popupCmd tea.Cmd
 	if b.popup != nil {
 		b.popup, popupCmd = b.popup.Update(msg)
 	}
 
-	return b, tea.Batch(popupCmd, b.updateAllTabs(msg))
+	var playerBarCmd tea.Cmd
+	b.playerBar, playerBarCmd = b.playerBar.Update(msg)
+
+	return b, tea.Batch(popupCmd, b.updateAllTabs(msg), playerBarCmd)
 }
 
 func (b base) updateAllTabs(msg tea.Msg) tea.Cmd {
@@ -215,7 +217,6 @@ func (b base) View() tea.View {
 			border.BottomLeft = "├"
 		}
 
-		// Without a gap, the last tab closes the window's top border itself.
 		if isLast && gapWidth <= 0 {
 			if isActive {
 				border.BottomRight = "│"
@@ -237,15 +238,10 @@ func (b base) View() tea.View {
 		Height(h).
 		Render(b.tabContent[b.tabActive].View().Content)
 
-	var playerContent string
-	if b.playerErr != nil {
-		playerContent = errorStyle.Render(b.playerErr.Error())
-	}
-
 	player := playerBoxStyle.
 		Width(max(w, tabsWidth)).
 		Height(b.playerHeight).
-		Render(playerContent)
+		Render(b.playerBar.View().Content)
 
 	view := baseStyle.Render(lipgloss.JoinVertical(lipgloss.Left, row, content, player))
 

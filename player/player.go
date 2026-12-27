@@ -19,14 +19,12 @@ const sampleRate beep.SampleRate = 48000
 var _ Player = (*player)(nil)
 
 type Player interface {
-	// Play decodes rc based on mediaType, e.g. "audio/flac", and closes it after playback.
 	Play(rc io.ReadCloser, mediaType string) error
 	Toggle()
+	Position() (float64, time.Duration, time.Duration)
 }
 
 type player struct {
-	// current and ctrl are only accessed from the caller's goroutine, except
-	// ctrl.Paused, which the speaker reads and must be guarded by speaker.Lock.
 	current *track
 	ctrl    *beep.Ctrl
 }
@@ -35,6 +33,7 @@ type player struct {
 // another track replaces it. Closing the decoder also closes the body.
 type track struct {
 	streamer beep.StreamSeekCloser
+	format   beep.Format
 	once     sync.Once
 }
 
@@ -62,7 +61,6 @@ func (p *player) Play(rc io.ReadCloser, mediaType string) error {
 		return err
 	}
 
-	// After Clear the speaker no longer reads the old track, so it's safe to close.
 	speaker.Clear()
 
 	if p.current != nil {
@@ -71,6 +69,7 @@ func (p *player) Play(rc io.ReadCloser, mediaType string) error {
 
 	p.current = &track{
 		streamer: streamer,
+		format:   format,
 	}
 	p.ctrl = &beep.Ctrl{
 		Streamer: beep.Seq(
@@ -92,6 +91,28 @@ func (p *player) Toggle() {
 	speaker.Lock()
 	p.ctrl.Paused = !p.ctrl.Paused
 	speaker.Unlock()
+}
+
+func (p *player) Position() (float64, time.Duration, time.Duration) {
+	if p.current == nil {
+		return 0.0, time.Duration(0), time.Duration(0)
+	}
+
+	speaker.Lock()
+	pos := p.current.streamer.Position()
+	length := p.current.streamer.Len()
+	speaker.Unlock()
+
+	elapsed := p.current.format.SampleRate.D(pos)
+
+	if length <= 0 {
+		return 0, elapsed, 0
+	}
+
+	percent := min(1, max(0, float64(pos)/float64(length)))
+	total := p.current.format.SampleRate.D(length)
+
+	return percent, elapsed, total
 }
 
 func decode(rc io.ReadCloser, mediaType string) (beep.StreamSeekCloser, beep.Format, error) {
