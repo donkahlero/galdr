@@ -62,6 +62,15 @@ func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		percent, p.elapsed, p.total = p.player.Position()
 
 		return p, tea.Batch(playerTick(), p.progress.SetPercent(percent))
+	case tea.KeyPressMsg:
+		switch msg.String() {
+		case "space":
+			p.player.Toggle()
+
+			return p, nil
+		default:
+			return p, nil
+		}
 	}
 
 	var cmd tea.Cmd

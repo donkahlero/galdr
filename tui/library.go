@@ -11,15 +11,15 @@ import (
 
 var (
 	artistBoxStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color("63")).
-			Padding(1, 1).
-			Margin(0, 0)
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(lipgloss.Color("63")).
+		Padding(1, 1).
+		Margin(0, 0)
 	trackBoxStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color("63")).
-			Padding(1, 1).
-			Margin(0, 0)
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(lipgloss.Color("63")).
+		Padding(1, 1).
+		Margin(0, 0)
 )
 
 type library struct {
@@ -69,7 +69,36 @@ func (l library) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		return l, nil
 	case tea.KeyPressMsg:
-		return l.updateKey(msg)
+		if l.capturesInput() {
+			return l.updateFocusedList(msg)
+		}
+
+		switch msg.String() {
+		case "tab":
+			l.trackFocused = !l.trackFocused
+
+			return l, nil
+		case "enter":
+			if l.trackFocused {
+				selected, ok := l.trackList.SelectedItem().(*model.Track)
+				if !ok {
+					return l, nil
+				}
+
+				return l, playTrack(l.jf, selected)
+			}
+
+			selected, ok := l.artistList.SelectedItem().(*model.Artist)
+			if !ok {
+				return l, nil
+			}
+
+			l.trackFocused = true
+
+			return l, getTrackListItems(l.jf, selected)
+		}
+
+		return l.updateFocusedList(msg)
 	case jellyfinReadyMsg:
 		l.jf = msg.jf
 
@@ -91,42 +120,20 @@ func (l library) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return l, tea.Batch(artistListCmd, trackListCmd)
 }
 
-// updateKey sends keys only to the focused list. Enter on an artist loads its
-// tracks and focuses the track list, enter on the track list goes back.
-func (l library) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (l library) updateFocusedList(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 
 	if l.trackFocused {
-		if msg.String() == "enter" && l.trackList.FilterState() != list.Filtering {
-			selected, ok := l.trackList.SelectedItem().(*model.Track)
-			if !ok {
-				return l, nil
-			}
-
-			l.trackFocused = false
-
-			return l, playTrack(l.jf, selected)
-		}
-
 		l.trackList, cmd = l.trackList.Update(msg)
-
-		return l, cmd
+	} else {
+		l.artistList, cmd = l.artistList.Update(msg)
 	}
-
-	if msg.String() == "enter" && l.artistList.FilterState() != list.Filtering {
-		selected, ok := l.artistList.SelectedItem().(*model.Artist)
-		if !ok {
-			return l, nil
-		}
-
-		l.trackFocused = true
-
-		return l, getTrackListItems(l.jf, selected)
-	}
-
-	l.artistList, cmd = l.artistList.Update(msg)
 
 	return l, cmd
+}
+
+func (l library) capturesInput() bool {
+	return l.artistList.FilterState() == list.Filtering || l.trackList.FilterState() == list.Filtering
 }
 
 func (l library) View() tea.View {

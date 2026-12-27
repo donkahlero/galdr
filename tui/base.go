@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,28 +19,28 @@ var (
 	inactiveTabBorder = tabBorderWithBottom("┴", "─", "┴")
 
 	baseStyle = lipgloss.NewStyle().
-			Padding(1, 2, 1, 2)
+		Padding(1, 2, 1, 2)
 	mainFrameStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			UnsetBorderTop().
-			BorderForeground(highlightColor).
-			Padding(1, 2).
-			Align(lipgloss.Center)
+		Border(lipgloss.RoundedBorder()).
+		UnsetBorderTop().
+		BorderForeground(highlightColor).
+		Padding(1, 2).
+		Align(lipgloss.Center)
 	activeTabStyle = lipgloss.NewStyle().
-			Border(activeTabBorder, true).
-			BorderForeground(highlightColor).
-			Padding(0, 1)
+		Border(activeTabBorder, true).
+		BorderForeground(highlightColor).
+		Padding(0, 1)
 	inactiveTabStyle = activeTabStyle.
-				Border(inactiveTabBorder, true)
+		Border(inactiveTabBorder, true)
 	popupStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(highlightColor).
-			Padding(1, 2)
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(highlightColor).
+		Padding(1, 2)
 	playerBoxStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(highlightColor).
-			Padding(1, 1).
-			Margin(0, 0)
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(highlightColor).
+		Padding(1, 1).
+		Margin(0, 0)
 	statusBarStyle = lipgloss.NewStyle()
 
 	tabGap       = lipgloss.NewStyle().Foreground(highlightColor)
@@ -160,21 +161,39 @@ func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		return b, nil
 	case tea.KeyPressMsg:
-		switch msg.String() {
-		case "ctrl+c", "esc":
+		if msg.String() == "ctrl+c" {
 			return b, tea.Quit
 		}
 
 		if b.popup != nil {
+			if msg.String() == "esc" {
+				return b, tea.Quit
+			}
+
 			return b.updatePopup(msg)
 		}
 
+		if c, ok := b.tabContent[b.tabActive].(inputCapturer); ok && c.capturesInput() {
+			return b.updateFocused(msg)
+		}
+
 		switch msg.String() {
-		case "tab":
-			b.tabActive = min(b.tabActive+1, len(b.tabName)-1)
-			return b, nil
-		case "shift+tab":
-			b.tabActive = max(b.tabActive-1, 0)
+		case "esc":
+			return b, tea.Quit
+		case "space":
+			var cmd tea.Cmd
+			b.playerBar, cmd = b.playerBar.Update(msg)
+
+			return b, cmd
+		case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+			selected, _ := strconv.ParseInt(msg.String(), 10, 64)
+
+			if int(selected) >= len(b.tabName) {
+				b.tabActive = len(b.tabName) - 1
+			} else {
+				b.tabActive = int(selected) - 1
+			}
+
 			return b, nil
 		}
 
@@ -298,6 +317,10 @@ func (b base) View() tea.View {
 func (b base) windowSize() (int, int) {
 	return max(0, b.width-baseStyle.GetHorizontalFrameSize()),
 		max(0, b.height-baseStyle.GetVerticalFrameSize()-tabRowHeight-statusBarHeight)
+}
+
+type inputCapturer interface {
+	capturesInput() bool
 }
 
 type jellyfinReadyMsg struct {
