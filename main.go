@@ -3,8 +3,8 @@ package main
 import (
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/donkahlero/jellypod/config"
-	"github.com/donkahlero/jellypod/tui"
+	"github.com/donkahlero/galdr/config"
+	"github.com/donkahlero/galdr/tui"
 )
 
 func main() {

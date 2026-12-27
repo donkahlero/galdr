@@ -10,7 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/spf13/viper"
 
-	"github.com/donkahlero/jellypod/config"
+	"github.com/donkahlero/galdr/config"
 )
 
 type configSavedMsg struct {
@@ -191,7 +191,7 @@ func (s configWizard) View() tea.View {
 
 	content := lipgloss.JoinVertical(
 		lipgloss.Center,
-		helpStyle.Render("jellypod configuration missing."),
+		helpStyle.Render("galdr configuration missing."),
 		helpStyle.Render("please add required data."),
 		"",
 		inputBoxStyle.Render(inputs.String()),

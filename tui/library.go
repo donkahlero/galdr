@@ -5,8 +5,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/donkahlero/jellypod/jellyfin"
-	"github.com/donkahlero/jellypod/model"
+	"github.com/donkahlero/galdr/jellyfin"
+	"github.com/donkahlero/galdr/model"
 )
 
 var (

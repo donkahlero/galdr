@@ -8,8 +8,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/donkahlero/jellypod/model"
-	"github.com/donkahlero/jellypod/player"
+	"github.com/donkahlero/galdr/model"
+	"github.com/donkahlero/galdr/player"
 )
 
 const playerTickInterval = 500 * time.Millisecond

@@ -13,7 +13,7 @@ const (
 	KeyJellyfinUser = "jellyfin_user"
 	KeyJellyfinPass = "jellyfin_pass"
 
-	dirName  = ".jellypod"
+	dirName  = ".galdr"
 	fileName = "config"
 	fileType = "yaml"
 )

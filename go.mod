@@ -1,4 +1,4 @@
-module github.com/donkahlero/jellypod
+module github.com/donkahlero/galdr
 
 go 1.27.5
 

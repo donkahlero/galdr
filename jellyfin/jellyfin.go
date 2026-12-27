@@ -14,8 +14,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/spf13/viper"
 
-	"github.com/donkahlero/jellypod/config"
-	"github.com/donkahlero/jellypod/model"
+	"github.com/donkahlero/galdr/config"
+	"github.com/donkahlero/galdr/model"
 )
 
 var _ Jellyfin = (*jellyfin)(nil)
@@ -273,9 +273,9 @@ func decodeItems(statusCode int, body []byte) ([]BaseItemDto, error) {
 }
 
 func authHeader(accessToken string) func(context.Context, *http.Request) error {
-	authorization := "MediaBrowser Client=\"jellypod\""
+	authorization := "MediaBrowser Client=\"galdr\""
 	authorization += ", Device=\"PC\""
-	authorization += ", DeviceId=\"jellypod-alpha-01\""
+	authorization += ", DeviceId=\"galdr-alpha-01\""
 	authorization += ", Version=\"1.0.0\""
 
 	if accessToken != "" {
