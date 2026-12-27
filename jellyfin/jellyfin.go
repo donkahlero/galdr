@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"path/filepath"
@@ -24,6 +25,7 @@ type Jellyfin interface {
 	AlbumArtists() ([]*model.Artist, error)
 	Albums(artist *model.Artist) ([]*model.Album, error)
 	Tracks(album *model.Album) ([]*model.Track, error)
+	Stream(track *model.Track) (io.ReadCloser, string, error)
 	Download(track *model.Track) error
 }
 
@@ -177,6 +179,43 @@ func (j *jellyfin) Tracks(album *model.Album) ([]*model.Track, error) {
 	album.Tracks = ret
 
 	return ret, nil
+}
+
+// Stream opens an audio stream of the track and returns the body together with
+// its media type, e.g. "audio/flac". The server only transcodes if the original
+// container isn't supported. The caller must close the body.
+func (j *jellyfin) Stream(track *model.Track) (io.ReadCloser, string, error) {
+	resp, err := j.client.GetUniversalAudioStream(
+		context.Background(),
+		track.ID,
+		&GetUniversalAudioStreamParams{
+			Container: new([]string{
+				"flac",
+				"mp3",
+				"wav",
+			}),
+			TranscodingContainer: new("flac"),
+			TranscodingProtocol:  new(MediaStreamProtocolHttp),
+		},
+	)
+	if err != nil {
+		return nil, "", err
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+
+		return nil, "", fmt.Errorf("stream %s: unexpected status %d", track, resp.StatusCode)
+	}
+
+	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil {
+		resp.Body.Close()
+
+		return nil, "", fmt.Errorf("stream %s: parse content type: %w", track, err)
+	}
+
+	return resp.Body, mediaType, nil
 }
 
 // Download fetches the original file of the track and sets track.Data and track.FileName.

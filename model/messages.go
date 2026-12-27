@@ -6,6 +6,10 @@ type JellyfinErr struct {
 	Err error
 }
 
+type ErrMsg struct {
+	Err error
+}
+
 type AlbumArtistMsg struct {
 	Items []list.Item
 }

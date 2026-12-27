@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"io"
 
 	"charm.land/bubbles/v2/list"
 	"github.com/google/uuid"
@@ -19,6 +20,9 @@ type Track struct {
 	FileName string
 	// Data holds the file content. Set by Download.
 	Data []byte
+	//
+	Stream      io.ReadCloser
+	ContentType string
 }
 
 func (t *Track) String() string {
@@ -39,4 +43,10 @@ func (t *Track) Title() string {
 
 func (t *Track) Description() string {
 	return ""
+}
+
+type PlayTrackMessage struct {
+	Track     *Track
+	Stream    io.ReadCloser
+	MediaType string
 }

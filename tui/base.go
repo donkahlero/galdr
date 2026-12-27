@@ -8,6 +8,8 @@ import (
 
 	"github.com/donkahlero/jellypod/config"
 	"github.com/donkahlero/jellypod/jellyfin"
+	"github.com/donkahlero/jellypod/model"
+	"github.com/donkahlero/jellypod/player"
 )
 
 var (
@@ -46,6 +48,8 @@ type base struct {
 	width  int
 	height int
 
+	player       player.Player
+	playerErr    error
 	playerHeight int
 
 	popup tea.Model
@@ -55,8 +59,9 @@ type base struct {
 	tabContent []tea.Model
 }
 
-func Base() base {
+func Base(p player.Player) base {
 	ret := base{
+		player: p,
 		tabName: []string{
 			"Library",
 			"iPod",
@@ -110,6 +115,14 @@ func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		b.popup = nil
 
 		return b, connectJellyfin
+	case model.PlayTrackMessage:
+		b.playerErr = b.player.Play(msg.Stream, msg.MediaType)
+
+		return b, nil
+	case model.ErrMsg:
+		b.playerErr = msg.Err
+
+		return b, nil
 	case jellyfinErrMsg:
 		// Most likely wrong credentials, so let the user fix the config.
 		wizard := ConfigWizard()
@@ -224,10 +237,15 @@ func (b base) View() tea.View {
 		Height(h).
 		Render(b.tabContent[b.tabActive].View().Content)
 
+	var playerContent string
+	if b.playerErr != nil {
+		playerContent = errorStyle.Render(b.playerErr.Error())
+	}
+
 	player := playerBoxStyle.
 		Width(max(w, tabsWidth)).
 		Height(b.playerHeight).
-		Render("")
+		Render(playerContent)
 
 	view := baseStyle.Render(lipgloss.JoinVertical(lipgloss.Left, row, content, player))
 

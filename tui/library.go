@@ -108,9 +108,14 @@ func (l library) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	if l.trackFocused {
 		if msg.String() == "enter" && l.trackList.FilterState() != list.Filtering {
+			selected, ok := l.trackList.SelectedItem().(*model.Track)
+			if !ok {
+				return l, nil
+			}
+
 			l.trackFocused = false
 
-			return l, nil
+			return l, playTrack(l.jf, selected)
 		}
 
 		l.trackList, cmd = l.trackList.Update(msg)
@@ -206,6 +211,23 @@ func getTrackListItems(jf jellyfin.Jellyfin, artist *model.Artist) tea.Cmd {
 
 		return model.TrackMsg{
 			Items: res,
+		}
+	}
+}
+
+func playTrack(jf jellyfin.Jellyfin, track *model.Track) tea.Cmd {
+	return func() tea.Msg {
+		stream, mediaType, err := jf.Stream(track)
+		if err != nil {
+			return model.ErrMsg{
+				Err: err,
+			}
+		}
+
+		return model.PlayTrackMessage{
+			Track:     track,
+			Stream:    stream,
+			MediaType: mediaType,
 		}
 	}
 }
