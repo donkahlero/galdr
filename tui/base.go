@@ -1,13 +1,16 @@
 package tui
 
 import (
+	"errors"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/donkahlero/galdr/config"
 	"github.com/donkahlero/galdr/jellyfin"
+	"github.com/donkahlero/galdr/model"
 )
 
 var (
@@ -37,9 +40,15 @@ var (
 			BorderForeground(highlightColor).
 			Padding(1, 1).
 			Margin(0, 0)
+	statusBarStyle = lipgloss.NewStyle()
 
 	tabGap       = lipgloss.NewStyle().Foreground(highlightColor)
 	tabRowHeight = lipgloss.Height(activeTabStyle.Render(""))
+)
+
+const (
+	errorTimeout    = 10 * time.Second
+	statusBarHeight = 1
 )
 
 type base struct {
@@ -50,6 +59,8 @@ type base struct {
 	playerHeight int
 
 	popup tea.Model
+
+	errs []error
 
 	tabActive  int
 	tabName    []string
@@ -125,12 +136,29 @@ func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		b.popup = nil
 
 		return b, connectJellyfin
-	case jellyfinErrMsg:
-		wizard := ConfigWizard()
-		wizard.err = msg.err.Error()
-		b.popup = wizard
+	case model.ErrMsg:
+		if errors.Is(msg.Err, errWizard) {
+			var initCmd tea.Cmd
+			if b.popup == nil {
+				b.popup = ConfigWizard()
+				initCmd = b.popup.Init()
+			}
 
-		return b, wizard.Init()
+			var popupCmd tea.Cmd
+			b.popup, popupCmd = b.popup.Update(msg)
+
+			return b, tea.Batch(initCmd, popupCmd)
+		}
+
+		b.errs = append(b.errs, msg.Err)
+
+		return b, timeoutErr()
+	case model.ErrorTimeoutMsg:
+		if len(b.errs) > 0 {
+			b.errs = b.errs[1:]
+		}
+
+		return b, nil
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "ctrl+c", "esc":
@@ -243,7 +271,18 @@ func (b base) View() tea.View {
 		Height(b.playerHeight).
 		Render(b.playerBar.View().Content)
 
-	view := baseStyle.Render(lipgloss.JoinVertical(lipgloss.Left, row, content, player))
+	status := make([]string, len(b.errs))
+	for i, err := range b.errs {
+		status[i] = strings.ReplaceAll(err.Error(), "\n", " ")
+	}
+
+	statusBar := statusBarStyle.
+		Width(max(w, tabsWidth)).
+		Height(statusBarHeight).
+		MaxHeight(statusBarHeight).
+		Render(errorStyle.Render(strings.Join(status, " • ")))
+
+	view := baseStyle.Render(lipgloss.JoinVertical(lipgloss.Left, row, content, player, statusBar))
 
 	if b.popup != nil {
 		view = overlayCentered(view, popupStyle.Render(b.popup.View().Content))
@@ -258,25 +297,25 @@ func (b base) View() tea.View {
 // windowSize returns the outer size of the window below the tab row.
 func (b base) windowSize() (int, int) {
 	return max(0, b.width-baseStyle.GetHorizontalFrameSize()),
-		max(0, b.height-baseStyle.GetVerticalFrameSize()-tabRowHeight)
+		max(0, b.height-baseStyle.GetVerticalFrameSize()-tabRowHeight-statusBarHeight)
 }
 
 type jellyfinReadyMsg struct {
 	jf jellyfin.Jellyfin
 }
 
-type jellyfinErrMsg struct {
-	err error
-}
-
 func connectJellyfin() tea.Msg {
 	jf, err := jellyfin.New()
 	if err != nil {
-		return jellyfinErrMsg{err}
+		return model.ErrMsg{
+			Err: err,
+		}
 	}
 
 	if err := jf.Login(); err != nil {
-		return jellyfinErrMsg{err}
+		return model.ErrMsg{
+			Err: err,
+		}
 	}
 
 	return jellyfinReadyMsg{jf}
@@ -312,4 +351,10 @@ func tabBorderWithBottom(left, middle, right string) lipgloss.Border {
 	border.Bottom = middle
 	border.BottomRight = right
 	return border
+}
+
+func timeoutErr() tea.Cmd {
+	return tea.Tick(errorTimeout, func(time.Time) tea.Msg {
+		return model.ErrorTimeoutMsg{}
+	})
 }

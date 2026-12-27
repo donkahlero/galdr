@@ -1,19 +1,27 @@
 package model
 
-import "charm.land/bubbles/v2/list"
+import (
+	"io"
 
-type JellyfinErr struct {
-	Err error
-}
+	"charm.land/bubbles/v2/list"
+)
 
 type ErrMsg struct {
 	Err error
 }
 
-type AlbumArtistMsg struct {
+type ErrorTimeoutMsg struct{}
+
+type ArtistListMsg struct {
 	Items []list.Item
 }
 
-type TrackMsg struct {
+type TrackListMsg struct {
 	Items []list.Item
+}
+
+type PlayTrackMsg struct {
+	Track     *Track
+	Stream    io.ReadCloser
+	MediaType string
 }

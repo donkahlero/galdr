@@ -30,7 +30,6 @@ type library struct {
 	artistList   list.Model
 	trackList    list.Model
 	trackFocused bool
-	err          error
 
 	jf jellyfin.Jellyfin
 }
@@ -75,20 +74,12 @@ func (l library) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		l.jf = msg.jf
 
 		return l, getArtistListItems(l.jf)
-	case model.AlbumArtistMsg:
-		l.err = nil
-
+	case model.ArtistListMsg:
 		return l, l.artistList.SetItems(msg.Items)
-	case model.TrackMsg:
-		l.err = nil
-
+	case model.TrackListMsg:
 		l.trackList.ResetSelected()
 
 		return l, l.trackList.SetItems(msg.Items)
-	case model.JellyfinErr:
-		l.err = msg.Err
-
-		return l, nil
 	}
 
 	var artistListCmd tea.Cmd
@@ -139,10 +130,6 @@ func (l library) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (l library) View() tea.View {
-	if l.err != nil {
-		return tea.NewView(lipgloss.Place(l.width, l.height, lipgloss.Center, lipgloss.Center, errorStyle.Render(l.err.Error())))
-	}
-
 	artistBox := artistBoxStyle.Width(l.artistWidth).Height(l.height)
 	trackBox := trackBoxStyle.Width(l.width - l.artistWidth).Height(l.height)
 
@@ -165,7 +152,7 @@ func getArtistListItems(jf jellyfin.Jellyfin) tea.Cmd {
 	return func() tea.Msg {
 		albumArtist, err := jf.AlbumArtists()
 		if err != nil {
-			return model.JellyfinErr{
+			return model.ErrMsg{
 				Err: err,
 			}
 		}
@@ -176,7 +163,7 @@ func getArtistListItems(jf jellyfin.Jellyfin) tea.Cmd {
 			res[i] = aa
 		}
 
-		return model.AlbumArtistMsg{
+		return model.ArtistListMsg{
 			Items: res,
 		}
 	}
@@ -188,7 +175,7 @@ func getTrackListItems(jf jellyfin.Jellyfin, artist *model.Artist) tea.Cmd {
 
 		albums, err := jf.Albums(artist)
 		if err != nil {
-			return model.JellyfinErr{
+			return model.ErrMsg{
 				Err: err,
 			}
 		}
@@ -198,7 +185,7 @@ func getTrackListItems(jf jellyfin.Jellyfin, artist *model.Artist) tea.Cmd {
 
 			tracks, err := jf.Tracks(a)
 			if err != nil {
-				return model.JellyfinErr{
+				return model.ErrMsg{
 					Err: err,
 				}
 			}
@@ -208,7 +195,7 @@ func getTrackListItems(jf jellyfin.Jellyfin, artist *model.Artist) tea.Cmd {
 			}
 		}
 
-		return model.TrackMsg{
+		return model.TrackListMsg{
 			Items: res,
 		}
 	}
@@ -223,7 +210,7 @@ func playTrack(jf jellyfin.Jellyfin, track *model.Track) tea.Cmd {
 			}
 		}
 
-		return model.PlayTrackMessage{
+		return model.PlayTrackMsg{
 			Track:     track,
 			Stream:    stream,
 			MediaType: mediaType,

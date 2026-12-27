@@ -40,9 +40,3 @@ func (t *Track) Title() string {
 func (t *Track) Description() string {
 	return ""
 }
-
-type PlayTrackMessage struct {
-	Track     *Track
-	Stream    io.ReadCloser
-	MediaType string
-}

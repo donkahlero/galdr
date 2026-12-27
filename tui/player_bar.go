@@ -18,7 +18,6 @@ type playerTickMsg struct{}
 
 type playerBar struct {
 	player player.Player
-	err    error
 
 	elapsed  time.Duration
 	total    time.Duration
@@ -50,12 +49,12 @@ func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.progress.SetWidth(max(0, msg.Width-lipgloss.Width(p.timeView())-1))
 
 		return p, nil
-	case model.PlayTrackMessage:
-		p.err = p.player.Play(msg.Stream, msg.MediaType)
-
-		return p, nil
-	case model.ErrMsg:
-		p.err = msg.Err
+	case model.PlayTrackMsg:
+		if err := p.player.Play(msg.Stream, msg.MediaType); err != nil {
+			return p, func() tea.Msg {
+				return model.ErrMsg{Err: err}
+			}
+		}
 
 		return p, nil
 	case playerTickMsg:
@@ -72,10 +71,6 @@ func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (p playerBar) View() tea.View {
-	if p.err != nil {
-		return tea.NewView(errorStyle.Render(p.err.Error()))
-	}
-
 	return tea.NewView(p.progress.View() + " " + p.timeView())
 }
 

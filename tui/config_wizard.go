@@ -11,14 +11,19 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/donkahlero/galdr/config"
+	"github.com/donkahlero/galdr/model"
 )
+
+type wizardErr struct {
+	error
+}
+
+func (wizardErr) Is(target error) bool {
+	return target == errWizard
+}
 
 type configSavedMsg struct {
 	msg string
-}
-
-type configSaveErrMsg struct {
-	err error
 }
 
 var (
@@ -35,6 +40,8 @@ var (
 
 	focusedButton = focusedStyle.Render("[ Submit ]")
 	blurredButton = fmt.Sprintf("[ %s ]", blurredStyle.Render("Submit"))
+
+	errWizard = errors.New("configuration wizard error")
 )
 
 const inputWidth = 40
@@ -95,8 +102,8 @@ func (m configWizard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-	case configSaveErrMsg:
-		m.err = msg.err.Error()
+	case model.ErrMsg:
+		m.err = msg.Err.Error()
 		return m, nil
 	case tea.KeyPressMsg:
 		switch msg.String() {
@@ -147,14 +154,14 @@ func (m configWizard) submit() tea.Cmd {
 
 	return func() tea.Msg {
 		if url == "" || user == "" || pass == "" {
-			return configSaveErrMsg{
-				err: errors.New("all fields are required"),
+			return model.ErrMsg{
+				Err: wizardErr{errors.New("all fields are required")},
 			}
 		}
 
 		if err := config.SaveJellyfin(url, user, pass); err != nil {
-			return configSaveErrMsg{
-				err: err,
+			return model.ErrMsg{
+				Err: wizardErr{err},
 			}
 		}
 
