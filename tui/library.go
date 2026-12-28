@@ -38,12 +38,15 @@ type library struct {
 }
 
 func Library() library {
-	delegate := list.NewDefaultDelegate()
-	delegate.ShowDescription = false
+	//delegate := list.NewDefaultDelegate()
+	//delegate.ShowDescription = false
 
-	artistList := list.New(nil, delegate, 0, 0)
+	artistList := list.New(nil, artistDelegate{}, 0, 0)
 	artistList.Title = "Artists"
 	artistList.SetShowHelp(false)
+	artistList.SetShowStatusBar(false)
+	artistList.Styles.TitleBar = artistList.Styles.TitleBar.PaddingLeft(0)
+	artistList.Styles.Title = listTitleStyle
 
 	trackList := list.New(nil, trackDelegate{}, 0, 0)
 	trackList.Title = "Tracks"
