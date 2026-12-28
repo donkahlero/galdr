@@ -20,6 +20,9 @@ var (
 		BorderForeground(lipgloss.Color("63")).
 		Padding(1, 1).
 		Margin(0, 0)
+	listTitleStyle = lipgloss.NewStyle().
+		Bold(true).
+		Padding(0, 0)
 )
 
 type library struct {
@@ -42,9 +45,12 @@ func Library() library {
 	artistList.Title = "Artists"
 	artistList.SetShowHelp(false)
 
-	trackList := list.New(nil, delegate, 0, 0)
+	trackList := list.New(nil, trackDelegate{}, 0, 0)
 	trackList.Title = "Tracks"
 	trackList.SetShowHelp(true)
+	trackList.SetShowStatusBar(false)
+	trackList.Styles.TitleBar = trackList.Styles.TitleBar.PaddingLeft(0)
+	trackList.Styles.Title = listTitleStyle
 
 	return library{
 		artistList: artistList,
@@ -63,9 +69,7 @@ func (l library) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		l.height = msg.Height
 
 		l.artistWidth = l.width / 4
-
-		l.artistList.SetSize(l.artistWidth-4, l.height-4)
-		l.trackList.SetSize(l.width-l.artistWidth-4, l.height-4)
+		l.resizeLists()
 
 		return l, nil
 	case tea.KeyPressMsg:
@@ -104,11 +108,17 @@ func (l library) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		return l, getArtistListItems(l.jf)
 	case model.ArtistListMsg:
-		return l, l.artistList.SetItems(msg.Items)
+		cmd := l.artistList.SetItems(msg.Items)
+		l.resizeLists()
+
+		return l, cmd
 	case model.TrackListMsg:
 		l.trackList.ResetSelected()
+		cmd := l.trackList.SetItems(msg.Items)
+		l.resizeLists()
+		skipAlbums(&l.trackList, false)
 
-		return l, l.trackList.SetItems(msg.Items)
+		return l, cmd
 	}
 
 	var artistListCmd tea.Cmd
@@ -116,8 +126,14 @@ func (l library) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	l.artistList, artistListCmd = l.artistList.Update(msg)
 	l.trackList, trackListCmd = l.trackList.Update(msg)
+	l.resizeLists()
 
 	return l, tea.Batch(artistListCmd, trackListCmd)
+}
+
+func (l *library) resizeLists() {
+	l.artistList.SetSize(l.artistWidth-4, l.height-4)
+	l.trackList.SetSize(l.width-l.artistWidth-4, l.height-4)
 }
 
 func (l library) updateFocusedList(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -125,9 +141,12 @@ func (l library) updateFocusedList(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	if l.trackFocused {
 		l.trackList, cmd = l.trackList.Update(msg)
+		skipAlbums(&l.trackList, false)
 	} else {
 		l.artistList, cmd = l.artistList.Update(msg)
 	}
+
+	l.resizeLists()
 
 	return l, cmd
 }
