@@ -19,6 +19,7 @@ type Track struct {
 	Data        []byte
 	Stream      io.ReadCloser
 	ContentType string
+	ImageID     uuid.UUID
 }
 
 func (t *Track) String() string {

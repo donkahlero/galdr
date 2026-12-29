@@ -117,7 +117,7 @@ func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		b.width = msg.Width
 		b.height = msg.Height
 
-		b.playerHeight = max(playerBoxStyle.GetVerticalFrameSize()+1, msg.Height-msg.Height/8*7)
+		b.playerHeight = max(1, msg.Height/8) + playerBoxStyle.GetVerticalFrameSize()
 
 		w, h := b.windowSize()
 
@@ -285,10 +285,11 @@ func (b base) View() tea.View {
 		Height(h).
 		Render(b.tabContent[b.tabActive].View().Content)
 
+	playerView := b.playerBar.View()
 	player := playerBoxStyle.
 		Width(max(w, tabsWidth)).
 		Height(b.playerHeight).
-		Render(b.playerBar.View().Content)
+		Render(playerView.Content)
 
 	status := make([]string, len(b.errs))
 	for i, err := range b.errs {
@@ -309,6 +310,18 @@ func (b base) View() tea.View {
 
 	v := tea.NewView(view)
 	v.AltScreen = true
+
+	if b.popup == nil {
+		x := baseStyle.GetPaddingLeft() + playerBoxStyle.GetBorderLeftSize() + playerBoxStyle.GetPaddingLeft()
+		y := baseStyle.GetPaddingTop() + lipgloss.Height(row) + lipgloss.Height(content) +
+			playerBoxStyle.GetBorderTopSize() + playerBoxStyle.GetPaddingTop()
+
+		for _, img := range playerView.Images {
+			img.X += x
+			img.Y += y
+			v.Images = append(v.Images, img)
+		}
+	}
 
 	return v
 }

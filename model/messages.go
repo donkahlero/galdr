@@ -25,3 +25,8 @@ type PlayTrackMsg struct {
 	Stream    io.ReadCloser
 	MediaType string
 }
+
+type ArtworkMsg struct {
+	Track   *Track
+	Artwork []byte
+}

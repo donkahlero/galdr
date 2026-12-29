@@ -25,6 +25,7 @@ type Jellyfin interface {
 	AlbumArtists() ([]*model.Artist, error)
 	Albums(artist *model.Artist) ([]*model.Album, error)
 	Tracks(album *model.Album) ([]*model.Track, error)
+	Artwork(track *model.Track, width, height int32) ([]byte, error)
 	Stream(track *model.Track) (io.ReadCloser, string, error)
 	Download(track *model.Track) error
 }
@@ -142,7 +143,11 @@ func (j *jellyfin) Tracks(album *model.Album) ([]*model.Track, error) {
 		ParentId:         &album.ID,
 		IncludeItemTypes: new([]BaseItemKind{BaseItemKindAudio}),
 		Recursive:        new(true),
-		SortBy:           new([]ItemSortBy{ItemSortByParentIndexNumber, ItemSortByIndexNumber, ItemSortBySortName}),
+		SortBy: new([]ItemSortBy{
+			ItemSortByParentIndexNumber,
+			ItemSortByIndexNumber,
+			ItemSortBySortName,
+		}),
 	})
 	if err != nil {
 		return nil, err
@@ -161,8 +166,9 @@ func (j *jellyfin) Tracks(album *model.Album) ([]*model.Track, error) {
 		}
 
 		track := &model.Track{
-			ID:   *item.Id,
-			Name: *item.Name,
+			ID:      *item.Id,
+			ImageID: album.ID,
+			Name:    *item.Name,
 		}
 
 		if item.IndexNumber != nil {
@@ -179,6 +185,23 @@ func (j *jellyfin) Tracks(album *model.Album) ([]*model.Track, error) {
 	album.Tracks = ret
 
 	return ret, nil
+}
+
+func (j *jellyfin) Artwork(track *model.Track, width, height int32) ([]byte, error) {
+	resp, err := j.client.GetItemImageWithResponse(context.Background(), track.ImageID, Primary, &GetItemImageParams{
+		Width:  &width,
+		Height: &height,
+		Format: new(Png),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if resp.StatusCode() != http.StatusOK {
+		return nil, fmt.Errorf("artwork %s: unexpected status %d", track, resp.StatusCode())
+	}
+
+	return resp.Body, nil
 }
 
 // Stream opens an audio stream of the track and returns the body together with
