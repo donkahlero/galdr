@@ -12,6 +12,7 @@ var _ list.DefaultItem = (*Track)(nil)
 
 type Track struct {
 	ID          uuid.UUID
+	Album       *Album
 	Name        string
 	Number      int
 	Disc        int
@@ -19,7 +20,6 @@ type Track struct {
 	Data        []byte
 	Stream      io.ReadCloser
 	ContentType string
-	ImageID     uuid.UUID
 }
 
 func (t *Track) String() string {

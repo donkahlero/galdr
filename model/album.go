@@ -9,8 +9,8 @@ var _ list.DefaultItem = (*Album)(nil)
 
 type Album struct {
 	ID     uuid.UUID
+	Artist *Artist
 	Name   string
-	Tracks []*Track
 }
 
 func (a *Album) String() string {

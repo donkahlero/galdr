@@ -8,9 +8,8 @@ import (
 var _ list.DefaultItem = (*Artist)(nil)
 
 type Artist struct {
-	ID     uuid.UUID
-	Name   string
-	Albums []*Album
+	ID   uuid.UUID
+	Name string
 }
 
 func (a *Artist) String() string {

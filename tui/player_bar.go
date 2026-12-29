@@ -27,13 +27,15 @@ type playerBar struct {
 	jf     jellyfin.Jellyfin
 	player player.Player
 
-	width       int
-	height      int
-	imgSupport  tea.ImageSupportMsg
+	width      int
+	height     int
+	imgSupport tea.ImageSupportMsg
+
 	curr        *model.Track
 	artwork     image.Image
 	artworkCols int
 
+	status   model.Status
 	elapsed  time.Duration
 	total    time.Duration
 	progress progress.Model
@@ -47,6 +49,7 @@ func PlayerBar() (playerBar, error) {
 
 	return playerBar{
 		player: p,
+		status: model.StatusUnknown,
 		progress: progress.New(
 			progress.WithDefaultBlend(),
 			progress.WithoutPercentage(),
@@ -79,7 +82,7 @@ func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.jf = msg.jf
 
 		return p, nil
-	case model.PlayTrackMsg:
+	case model.PlayMsg:
 		if err := p.player.Play(msg.Stream, msg.MediaType); err != nil {
 			return p, func() tea.Msg {
 				return model.ErrMsg{Err: err}
@@ -109,6 +112,8 @@ func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var percent float64
 		percent, p.elapsed, p.total = p.player.Position()
 
+		p.status = p.player.Status()
+
 		return p, tea.Batch(playerTick(), p.progress.SetPercent(percent))
 	case tea.KeyPressMsg:
 		switch msg.String() {
@@ -133,7 +138,11 @@ func (p *playerBar) updateLayout() {
 		p.artworkCols, _ = p.imgSupport.ImageSize(p.artwork, 0, p.height)
 	}
 
-	p.progress.SetWidth(max(0, p.width-p.artworkOffset()-lipgloss.Width(p.timeView())-1))
+	p.progress.SetWidth(
+		max(0,
+			p.width-p.artworkOffset()-lipgloss.Width(p.timeView())-1,
+		) - lipgloss.Width(p.status.Icon()) - 1,
+	)
 }
 
 func (p playerBar) artworkOffset() int {
@@ -145,7 +154,40 @@ func (p playerBar) artworkOffset() int {
 }
 
 func (p playerBar) View() tea.View {
-	v := tea.NewView(strings.Repeat(" ", p.artworkOffset()) + p.progress.View() + " " + p.timeView())
+	artworkOffset := strings.Repeat(" ", p.artworkOffset())
+
+	var sb strings.Builder
+
+	if p.curr != nil {
+		if p.curr.Album != nil {
+			if p.curr.Album.Artist != nil {
+				// Artist
+				sb.WriteString(artworkOffset)
+				sb.WriteString(p.curr.Album.Artist.Name)
+				sb.WriteRune('\n')
+			}
+
+			// Album
+			sb.WriteString(artworkOffset)
+			sb.WriteString(p.curr.Album.Name)
+			sb.WriteRune('\n')
+		}
+
+		// Track
+		sb.WriteString(artworkOffset)
+		sb.WriteString(p.curr.Name)
+		sb.WriteRune('\n')
+		sb.WriteRune('\n')
+	}
+
+	sb.WriteString(artworkOffset)
+	sb.WriteString(p.status.Icon() + " ")
+	sb.WriteString(p.progress.View() + " " + p.timeView())
+	sb.WriteRune('\n')
+
+	sb.WriteString(lipgloss.Place(p.width, 1, lipgloss.Right, lipgloss.Center, p.status.String()))
+
+	v := tea.NewView(lipgloss.Place(p.width, p.height, lipgloss.Center, lipgloss.Bottom, sb.String()))
 
 	if p.artwork != nil && p.artworkCols > 0 {
 		v.Images = []tea.Image{{

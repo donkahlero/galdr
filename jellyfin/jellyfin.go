@@ -127,17 +127,15 @@ func (j *jellyfin) Albums(artist *model.Artist) ([]*model.Album, error) {
 		}
 
 		ret = append(ret, &model.Album{
-			ID:   *item.Id,
-			Name: *item.Name,
+			ID:     *item.Id,
+			Artist: artist,
+			Name:   *item.Name,
 		})
 	}
-
-	artist.Albums = ret
 
 	return ret, nil
 }
 
-// Tracks returns all tracks of the album and sets them as album.Tracks.
 func (j *jellyfin) Tracks(album *model.Album) ([]*model.Track, error) {
 	resp, err := j.client.GetItemsWithResponse(context.Background(), &GetItemsParams{
 		ParentId:         &album.ID,
@@ -166,9 +164,9 @@ func (j *jellyfin) Tracks(album *model.Album) ([]*model.Track, error) {
 		}
 
 		track := &model.Track{
-			ID:      *item.Id,
-			ImageID: album.ID,
-			Name:    *item.Name,
+			ID:    *item.Id,
+			Album: album,
+			Name:  *item.Name,
 		}
 
 		if item.IndexNumber != nil {
@@ -182,13 +180,11 @@ func (j *jellyfin) Tracks(album *model.Album) ([]*model.Track, error) {
 		ret = append(ret, track)
 	}
 
-	album.Tracks = ret
-
 	return ret, nil
 }
 
 func (j *jellyfin) Artwork(track *model.Track, width, height int32) ([]byte, error) {
-	resp, err := j.client.GetItemImageWithResponse(context.Background(), track.ImageID, Primary, &GetItemImageParams{
+	resp, err := j.client.GetItemImageWithResponse(context.Background(), track.Album.ID, Primary, &GetItemImageParams{
 		Width:  &width,
 		Height: &height,
 		Format: new(Png),

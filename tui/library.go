@@ -239,7 +239,7 @@ func playTrack(jf jellyfin.Jellyfin, track *model.Track) tea.Cmd {
 			}
 		}
 
-		return model.PlayTrackMsg{
+		return model.PlayMsg{
 			Track:     track,
 			Stream:    stream,
 			MediaType: mediaType,

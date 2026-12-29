@@ -20,7 +20,7 @@ type TrackListMsg struct {
 	Items []list.Item
 }
 
-type PlayTrackMsg struct {
+type PlayMsg struct {
 	Track     *Track
 	Stream    io.ReadCloser
 	MediaType string

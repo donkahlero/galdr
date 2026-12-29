@@ -11,6 +11,8 @@ import (
 	"github.com/gopxl/beep/v2/mp3"
 	"github.com/gopxl/beep/v2/speaker"
 	"github.com/gopxl/beep/v2/wav"
+
+	"github.com/donkahlero/galdr/model"
 )
 
 // sampleRate is the fixed rate of the speaker, every track is resampled to it.
@@ -22,6 +24,7 @@ type Player interface {
 	Play(rc io.ReadCloser, mediaType string) error
 	Toggle()
 	Position() (float64, time.Duration, time.Duration)
+	Status() model.Status
 }
 
 type player struct {
@@ -113,6 +116,19 @@ func (p *player) Position() (float64, time.Duration, time.Duration) {
 	total := p.current.format.SampleRate.D(length)
 
 	return percent, elapsed, total
+}
+
+func (p *player) Status() model.Status {
+	switch {
+	case p.current == nil:
+		return model.StatusStopped
+	case p.ctrl.Paused:
+		return model.StatusPaused
+	case !p.ctrl.Paused:
+		return model.StatusPlaying
+	default:
+		return model.StatusUnknown
+	}
 }
 
 func decode(rc io.ReadCloser, mediaType string) (beep.StreamSeekCloser, beep.Format, error) {
