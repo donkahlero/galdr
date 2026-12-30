@@ -30,15 +30,15 @@ type playerBar struct {
 	artwork     image.Image
 	artworkCols int
 
-	status   model.Status
+	status   player.Status
 	elapsed  time.Duration
 	total    time.Duration
 	progress progress.Model
 }
 
-func PlayerBar() playerBar {
+func newPlayerBar() playerBar {
 	return playerBar{
-		status: model.StatusUnknown,
+		status: player.StatusUnknown,
 		progress: progress.New(
 			progress.WithDefaultBlend(),
 			progress.WithoutPercentage(),
@@ -52,14 +52,14 @@ func (p playerBar) Init() tea.Cmd {
 
 func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case jellyfinReadyMsg:
-		p.jf = msg.jf
+	case jellyfin.ReadyMsg:
+		p.jf = msg.JF
 
 		if p.player != nil {
 			return p, nil
 		}
 
-		return p, initPlayer(msg.jf)
+		return p, initPlayer(msg.JF)
 	case playerReadyMsg:
 		p.player = msg.player
 
@@ -79,31 +79,31 @@ func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.updateLayout()
 
 		return p, nil
-	case model.PlayMsg:
+	case player.PlayMsg:
 		if p.player == nil {
 			return p, nil
 		}
 
 		return p, play(p.player, msg.Track)
-	case model.PlayerStatusMsg:
+	case player.StatusMsg:
 		p.elapsed = msg.Elapsed
 		p.total = msg.Total
 		p.status = msg.Status
 
 		return p, tea.Batch(p.player.Cmd(), p.progress.SetPercent(msg.Percent))
-	case model.PlayerNewSongMsg:
+	case player.NewSongMsg:
 		p.curr = msg.Track
 
 		return p, tea.Batch(p.player.Cmd(), p.getArtwork(msg.Track))
-	case model.ArtworkMsg:
-		if msg.Track != p.curr {
+	case artworkMsg:
+		if msg.track != p.curr {
 			return p, nil
 		}
 
-		img, _, err := image.Decode(bytes.NewReader(msg.Artwork))
+		img, _, err := image.Decode(bytes.NewReader(msg.artwork))
 		if err != nil {
 			return p, func() tea.Msg {
-				return model.ErrMsg{Err: fmt.Errorf("decode artwork of %s: %w", msg.Track, err)}
+				return errMsg{err: fmt.Errorf("decode artwork of %s: %w", msg.track, err)}
 			}
 		}
 
@@ -223,14 +223,14 @@ func (p playerBar) getArtwork(track *model.Track) tea.Cmd {
 	return func() tea.Msg {
 		artwork, err := jf.Artwork(track, size, size)
 		if err != nil {
-			return model.ErrMsg{
-				Err: err,
+			return errMsg{
+				err: err,
 			}
 		}
 
-		return model.ArtworkMsg{
-			Track:   track,
-			Artwork: artwork,
+		return artworkMsg{
+			track:   track,
+			artwork: artwork,
 		}
 	}
 }
@@ -238,8 +238,8 @@ func (p playerBar) getArtwork(track *model.Track) tea.Cmd {
 func play(pl player.Player, track *model.Track) tea.Cmd {
 	return func() tea.Msg {
 		if err := pl.Play(track); err != nil {
-			return model.ErrMsg{
-				Err: err,
+			return errMsg{
+				err: err,
 			}
 		}
 
@@ -255,8 +255,8 @@ func initPlayer(jf jellyfin.Jellyfin) tea.Cmd {
 	return func() tea.Msg {
 		p, err := player.New(jf)
 		if err != nil {
-			return model.ErrMsg{
-				Err: err,
+			return errMsg{
+				err: err,
 			}
 		}
 

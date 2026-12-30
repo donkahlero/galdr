@@ -7,6 +7,7 @@ import (
 
 	"github.com/donkahlero/galdr/jellyfin"
 	"github.com/donkahlero/galdr/model"
+	"github.com/donkahlero/galdr/player"
 )
 
 var (
@@ -37,7 +38,7 @@ type library struct {
 	trackFocused bool
 }
 
-func Library() library {
+func newLibrary() library {
 	//delegate := list.NewDefaultDelegate()
 	//delegate.ShowDescription = false
 
@@ -106,18 +107,18 @@ func (l library) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		return l.updateFocusedList(msg)
-	case jellyfinReadyMsg:
-		l.jf = msg.jf
+	case jellyfin.ReadyMsg:
+		l.jf = msg.JF
 
 		return l, getArtistListItems(l.jf)
-	case model.ArtistListMsg:
-		cmd := l.artistList.SetItems(msg.Items)
+	case artistListMsg:
+		cmd := l.artistList.SetItems(msg.items)
 		l.resizeLists()
 
 		return l, cmd
-	case model.TrackListMsg:
+	case trackListMsg:
 		l.trackList.ResetSelected()
-		cmd := l.trackList.SetItems(msg.Items)
+		cmd := l.trackList.SetItems(msg.items)
 		l.resizeLists()
 		skipAlbums(&l.trackList, false)
 
@@ -181,8 +182,8 @@ func getArtistListItems(jf jellyfin.Jellyfin) tea.Cmd {
 	return func() tea.Msg {
 		albumArtist, err := jf.AlbumArtists()
 		if err != nil {
-			return model.ErrMsg{
-				Err: err,
+			return errMsg{
+				err: err,
 			}
 		}
 
@@ -192,8 +193,8 @@ func getArtistListItems(jf jellyfin.Jellyfin) tea.Cmd {
 			res[i] = aa
 		}
 
-		return model.ArtistListMsg{
-			Items: res,
+		return artistListMsg{
+			items: res,
 		}
 	}
 }
@@ -204,8 +205,8 @@ func getTrackListItems(jf jellyfin.Jellyfin, artist *model.Artist) tea.Cmd {
 
 		albums, err := jf.Albums(artist)
 		if err != nil {
-			return model.ErrMsg{
-				Err: err,
+			return errMsg{
+				err: err,
 			}
 		}
 
@@ -214,8 +215,8 @@ func getTrackListItems(jf jellyfin.Jellyfin, artist *model.Artist) tea.Cmd {
 
 			tracks, err := jf.Tracks(a)
 			if err != nil {
-				return model.ErrMsg{
-					Err: err,
+				return errMsg{
+					err: err,
 				}
 			}
 
@@ -224,15 +225,15 @@ func getTrackListItems(jf jellyfin.Jellyfin, artist *model.Artist) tea.Cmd {
 			}
 		}
 
-		return model.TrackListMsg{
-			Items: res,
+		return trackListMsg{
+			items: res,
 		}
 	}
 }
 
 func playTrack(track *model.Track) tea.Cmd {
 	return func() tea.Msg {
-		return model.PlayMsg{
+		return player.PlayMsg{
 			Track: track,
 		}
 	}

@@ -222,14 +222,18 @@ func (j *jellyfin) Stream(track *model.Track) (io.ReadCloser, string, error) {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
+		if err := resp.Body.Close(); err != nil {
+			return nil, "", fmt.Errorf("stream %s: close body: %w", track, err)
+		}
 
 		return nil, "", fmt.Errorf("stream %s: unexpected status %d", track, resp.StatusCode)
 	}
 
 	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if err != nil {
-		resp.Body.Close()
+		if err := resp.Body.Close(); err != nil {
+			return nil, "", fmt.Errorf("stream %s: close body: %w", track, err)
+		}
 
 		return nil, "", fmt.Errorf("stream %s: parse content type: %w", track, err)
 	}

@@ -25,6 +25,7 @@ var (
 		PaddingLeft(0)
 )
 
+// trackDelegate is a delegate for rendering tracks in a list.
 type trackDelegate struct{}
 
 func (trackDelegate) Height() int {
@@ -69,7 +70,9 @@ func (trackDelegate) Render(w io.Writer, m list.Model, index int, item list.Item
 
 	width := max(0, m.Width()-style.GetHorizontalFrameSize())
 
-	fmt.Fprint(w, style.Render(ansi.Truncate(text, width, "...")))
+	if _, err := fmt.Fprint(w, style.Render(ansi.Truncate(text, width, "..."))); err != nil {
+		// TODO: Handle the error appropriately, e.g., log it or return it.
+	}
 }
 
 func skipAlbums(m *list.Model, up bool) {

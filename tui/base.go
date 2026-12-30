@@ -11,7 +11,6 @@ import (
 
 	"github.com/donkahlero/galdr/config"
 	"github.com/donkahlero/galdr/jellyfin"
-	"github.com/donkahlero/galdr/model"
 )
 
 var (
@@ -48,13 +47,16 @@ var (
 )
 
 const (
-	errorTimeout    = 10 * time.Second
+	// errorTimeout is the duration after which an error message will be
+	// removed from the status bar.
+	errorTimeout = 10 * time.Second
+	// statusBarHeight is the height of the status bar at the bottom of the
+	// window.
 	statusBarHeight = 1
 )
 
-type base struct {
-	jf jellyfin.Jellyfin
-
+// Base is the main TUI model and acts as a container for all other models.
+type Base struct {
 	width  int
 	height int
 
@@ -70,27 +72,26 @@ type base struct {
 	tabContent []tea.Model
 }
 
-func Base() (base, error) {
-	ret := base{
-		playerBar: PlayerBar(),
+// TUI returns a new Base model with all child models initialized.
+func TUI() (Base, error) {
+	ret := Base{
+		playerBar: newPlayerBar(),
 		tabName: []string{
 			"Library",
-			"iPod",
 		},
 		tabContent: []tea.Model{
-			Library(),
-			ipod{},
+			newLibrary(),
 		},
 	}
 
 	if !config.Complete() {
-		ret.popup = ConfigWizard()
+		ret.popup = newConfigWizard()
 	}
 
 	return ret, nil
 }
 
-func (b base) Init() tea.Cmd {
+func (b Base) Init() tea.Cmd {
 	cmds := make([]tea.Cmd, len(b.tabContent))
 
 	for i, model := range b.tabContent {
@@ -108,7 +109,7 @@ func (b base) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (b Base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		b.width = msg.Width
@@ -134,11 +135,11 @@ func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		b.popup = nil
 
 		return b, connectJellyfin
-	case model.ErrMsg:
-		if errors.Is(msg.Err, errWizard) {
+	case errMsg:
+		if errors.Is(msg.err, errWizard) {
 			var initCmd tea.Cmd
 			if b.popup == nil {
-				b.popup = ConfigWizard()
+				b.popup = newConfigWizard()
 				initCmd = b.popup.Init()
 			}
 
@@ -148,10 +149,10 @@ func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return b, tea.Batch(initCmd, popupCmd)
 		}
 
-		b.errs = append(b.errs, msg.Err)
+		b.errs = append(b.errs, msg.err)
 
 		return b, timeoutErr()
-	case model.ErrorTimeoutMsg:
+	case errorTimeoutMsg:
 		if len(b.errs) > 0 {
 			b.errs = b.errs[1:]
 		}
@@ -170,7 +171,7 @@ func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return b.updatePopup(msg)
 		}
 
-		if c, ok := b.tabContent[b.tabActive].(inputCapturer); ok && c.capturesInput() {
+		if c, ok := b.tabContent[b.tabActive].(inputCapturer); ok && c.CapturesInput() {
 			return b.updateFocused(msg)
 		}
 
@@ -208,7 +209,9 @@ func (b base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return b, tea.Batch(popupCmd, b.updateAllTabs(msg), playerBarCmd)
 }
 
-func (b base) updateAllTabs(msg tea.Msg) tea.Cmd {
+// updateAllTabs updates all child models displayed as tabs with the given
+// message and returns a batch command that runs all of their Update commands.
+func (b Base) updateAllTabs(msg tea.Msg) tea.Cmd {
 	cmds := make([]tea.Cmd, len(b.tabContent))
 	for i := range b.tabContent {
 		b.tabContent[i], cmds[i] = b.tabContent[i].Update(msg)
@@ -217,21 +220,26 @@ func (b base) updateAllTabs(msg tea.Msg) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func (b base) updatePopup(msg tea.Msg) (tea.Model, tea.Cmd) {
+// updatePopup updates the popup model with the given message and returns a
+// batch command that runs the popup's Update command.
+func (b Base) updatePopup(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	b.popup, cmd = b.popup.Update(msg)
 
 	return b, cmd
 }
 
-func (b base) updateFocused(msg tea.Msg) (tea.Model, tea.Cmd) {
+// updateFocused updates the currently focused child model with the given
+// message and returns a batch command that runs the focused model's Update
+// command.
+func (b Base) updateFocused(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	b.tabContent[b.tabActive], cmd = b.tabContent[b.tabActive].Update(msg)
 
 	return b, cmd
 }
 
-func (b base) View() tea.View {
+func (b Base) View() tea.View {
 	w, h := b.windowSize()
 
 	h -= b.playerHeight
@@ -324,36 +332,34 @@ func (b base) View() tea.View {
 }
 
 // windowSize returns the outer size of the window below the tab row.
-func (b base) windowSize() (int, int) {
+func (b Base) windowSize() (int, int) {
 	return max(0, b.width-baseStyle.GetHorizontalFrameSize()),
 		max(0, b.height-baseStyle.GetVerticalFrameSize()-tabRowHeight-statusBarHeight)
 }
 
-type inputCapturer interface {
-	capturesInput() bool
-}
-
-type jellyfinReadyMsg struct {
-	jf jellyfin.Jellyfin
-}
-
+// connectJellyfin connects to the Jellyfin server and returns a message
+// indicating whether the connection was successful or not.
 func connectJellyfin() tea.Msg {
 	jf, err := jellyfin.New()
 	if err != nil {
-		return model.ErrMsg{
-			Err: err,
+		return errMsg{
+			err: err,
 		}
 	}
 
 	if err := jf.Login(); err != nil {
-		return model.ErrMsg{
-			Err: err,
+		return errMsg{
+			err: err,
 		}
 	}
 
-	return jellyfinReadyMsg{jf}
+	return jellyfin.ReadyMsg{
+		JF: jf,
+	}
 }
 
+// overlayCentered overlays the foreground string on top of the background
+// string, centered both horizontally and vertically.
 func overlayCentered(background, foreground string) string {
 	x := max(0, (lipgloss.Width(background)-lipgloss.Width(foreground))/2)
 	y := max(0, (lipgloss.Height(background)-lipgloss.Height(foreground))/2)
@@ -378,6 +384,7 @@ func renderTabGap(width int) string {
 	return tabGap.Render(strings.Join(lines, "\n"))
 }
 
+// tabBorderWithBottom returns a lipgloss.Border with the specified bottom characters.
 func tabBorderWithBottom(left, middle, right string) lipgloss.Border {
 	border := lipgloss.RoundedBorder()
 	border.BottomLeft = left
@@ -386,8 +393,9 @@ func tabBorderWithBottom(left, middle, right string) lipgloss.Border {
 	return border
 }
 
+// timeoutErr returns a tea.Cmd that sends an ErrorTimeoutMsg after a predefined duration.
 func timeoutErr() tea.Cmd {
 	return tea.Tick(errorTimeout, func(time.Time) tea.Msg {
-		return model.ErrorTimeoutMsg{}
+		return errorTimeoutMsg{}
 	})
 }

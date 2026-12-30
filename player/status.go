@@ -1,4 +1,4 @@
-package model
+package player
 
 type Status int
 

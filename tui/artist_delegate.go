@@ -16,6 +16,7 @@ var (
 		PaddingLeft(0)
 )
 
+// artistDelegate is a delegate for rendering artists in a list.
 type artistDelegate struct{}
 
 func (artistDelegate) Height() int {
@@ -38,5 +39,7 @@ func (artistDelegate) Render(w io.Writer, m list.Model, index int, item list.Ite
 
 	width := max(0, m.Width()-style.GetHorizontalFrameSize())
 
-	fmt.Fprint(w, style.Render(ansi.Truncate(item.FilterValue(), width, "...")))
+	if _, err := fmt.Fprint(w, style.Render(ansi.Truncate(item.FilterValue(), width, "..."))); err != nil {
+		// TODO: Handle the error appropriately, e.g., log it or return it.
+	}
 }

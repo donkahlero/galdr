@@ -17,14 +17,19 @@ import (
 	"github.com/donkahlero/galdr/model"
 )
 
-// sampleRate is the fixed rate of the speaker, every track is resampled to it.
 const (
-	sampleRate   beep.SampleRate = 48000
-	tickInterval                 = 500 * time.Millisecond
+	// sampleRate is the fixed rate of the speaker, every track is
+	// resampled to it.
+	sampleRate beep.SampleRate = 48000
+	// tickInterval is the interval at which the player sends status
+	// updates.
+	tickInterval = 500 * time.Millisecond
 )
 
 var _ Player = (*player)(nil)
 
+// Player is an interface for a music player that can play tracks, toggle
+// playback, and provide status updates.
 type Player interface {
 	Play(t *model.Track) error
 	Toggle()
@@ -52,6 +57,9 @@ func New(jf jellyfin.Jellyfin) (Player, error) {
 	}, nil
 }
 
+// Play starts playing the given track. It streams the track from the Jellyfin
+// server, decodes it, and plays it through the speaker. If another track is
+// currently playing, it stops that track before starting the new one.
 func (p *player) Play(t *model.Track) error {
 	stream, mediaType, err := p.jf.Stream(t)
 	if err != nil {
@@ -60,7 +68,9 @@ func (p *player) Play(t *model.Track) error {
 
 	streamer, format, err := decode(stream, mediaType)
 	if err != nil {
-		stream.Close()
+		if cErr := stream.Close(); cErr != nil {
+			return cErr
+		}
 
 		return err
 	}
@@ -97,6 +107,8 @@ func (p *player) Play(t *model.Track) error {
 	return nil
 }
 
+// Toggle pauses or resumes playback of the current track. If no track is
+// playing, it does nothing.
 func (p *player) Toggle() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -110,6 +122,7 @@ func (p *player) Toggle() {
 	speaker.Unlock()
 }
 
+// Cmd returns a command that sends status updates and new song notifications.
 func (p *player) Cmd() tea.Cmd {
 	return func() tea.Msg {
 		select {
@@ -124,7 +137,7 @@ func (p *player) Cmd() tea.Cmd {
 				t = p.curr.track
 			}
 
-			return model.PlayerStatusMsg{
+			return StatusMsg{
 				Track:   t,
 				Status:  p.status(),
 				Percent: percent,
@@ -132,23 +145,23 @@ func (p *player) Cmd() tea.Cmd {
 				Total:   total,
 			}
 		case t := <-p.nuSong:
-			return model.PlayerNewSongMsg{
+			return NewSongMsg{
 				Track: t,
 			}
 		}
 	}
 }
 
-func (p *player) status() model.Status {
+func (p *player) status() Status {
 	switch {
 	case p.curr == nil:
-		return model.StatusStopped
+		return StatusStopped
 	case p.ctrl.Paused:
-		return model.StatusPaused
+		return StatusPaused
 	case !p.ctrl.Paused:
-		return model.StatusPlaying
+		return StatusPlaying
 	default:
-		return model.StatusUnknown
+		return StatusUnknown
 	}
 }
 

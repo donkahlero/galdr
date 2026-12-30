@@ -12,7 +12,7 @@ func main() {
 		panic(err)
 	}
 
-	base, err := tui.Base()
+	base, err := tui.TUI()
 	if err != nil {
 		panic(err)
 	}

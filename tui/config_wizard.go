@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/viper"
 
 	"github.com/donkahlero/galdr/config"
-	"github.com/donkahlero/galdr/model"
 )
 
 type wizardErr struct {
@@ -27,16 +26,14 @@ type configSavedMsg struct {
 }
 
 var (
-	focusedStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("201"))
-	blurredStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-	noStyle             = lipgloss.NewStyle()
-	helpStyle           = lipgloss.NewStyle().Foreground(lipgloss.Color("86"))
-	errorStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("196"))
-	cursorModeHelpStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
-	inputBoxStyle       = lipgloss.NewStyle().
-				Border(lipgloss.RoundedBorder()).
-				BorderForeground(lipgloss.Color("201")).
-				Padding(1, 2)
+	focusedStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("201"))
+	blurredStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	helpStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("86"))
+	errorStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("196"))
+	inputBoxStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(lipgloss.Color("201")).
+		Padding(1, 2)
 
 	focusedButton = focusedStyle.Render("[ Submit ]")
 	blurredButton = fmt.Sprintf("[ %s ]", blurredStyle.Render("Submit"))
@@ -55,7 +52,7 @@ type configWizard struct {
 	height     int
 }
 
-func ConfigWizard() configWizard {
+func newConfigWizard() configWizard {
 	ret := configWizard{
 		inputs: make([]textinput.Model, 3),
 	}
@@ -102,8 +99,8 @@ func (m configWizard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-	case model.ErrMsg:
-		m.err = msg.Err.Error()
+	case errMsg:
+		m.err = msg.err.Error()
 		return m, nil
 	case tea.KeyPressMsg:
 		switch msg.String() {
@@ -154,14 +151,14 @@ func (m configWizard) submit() tea.Cmd {
 
 	return func() tea.Msg {
 		if url == "" || user == "" || pass == "" {
-			return model.ErrMsg{
-				Err: wizardErr{errors.New("all fields are required")},
+			return errMsg{
+				err: wizardErr{errors.New("all fields are required")},
 			}
 		}
 
 		if err := config.SaveJellyfin(url, user, pass); err != nil {
-			return model.ErrMsg{
-				Err: wizardErr{err},
+			return errMsg{
+				err: wizardErr{err},
 			}
 		}
 
