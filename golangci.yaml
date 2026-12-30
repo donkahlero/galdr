@@ -1,0 +1,88 @@
+---
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - errorlint
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+    - contextcheck
+    - containedctx
+    - durationcheck
+    - nilerr
+    - nilnil
+    - forcetypeassert
+    - exhaustive
+    - gosec
+    - bidichk
+    - revive
+    - gocritic
+    - gocyclo
+    - gocognit
+    - misspell
+    - unconvert
+    - unparam
+    - prealloc
+    - makezero
+    - nolintlint
+
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+    revive:
+      rules:
+        - name: var-naming
+        - name: exported
+        - name: unhandled-error
+        - name: context-as-argument
+        - name: error-return
+        - name: error-strings
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - experimental
+        - opinionated
+        - performance
+        - style
+    gocyclo:
+      min-complexity: 15
+    gocognit:
+      min-complexity: 20
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+  exclusions:
+    generated: strict
+    warn-unused: true
+    presets:
+      - comments
+      - std-error-handling
+      - common-false-positives
+    rules:
+      - path: _test\.go
+        linters:
+          - gocyclo
+          - gocognit
+          - errcheck
+          - gosec
+          - forcetypeassert
+          - dupl
+
+formatters:
+  enable:
+    - gofumpt
+    - gci
