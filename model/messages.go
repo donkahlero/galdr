@@ -1,7 +1,7 @@
 package model
 
 import (
-	"io"
+	"time"
 
 	"charm.land/bubbles/v2/list"
 )
@@ -21,9 +21,19 @@ type TrackListMsg struct {
 }
 
 type PlayMsg struct {
-	Track     *Track
-	Stream    io.ReadCloser
-	MediaType string
+	Track *Track
+}
+
+type PlayerStatusMsg struct {
+	Track   *Track
+	Status  Status
+	Percent float64
+	Elapsed time.Duration
+	Total   time.Duration
+}
+
+type PlayerNewSongMsg struct {
+	Track *Track
 }
 
 type ArtworkMsg struct {

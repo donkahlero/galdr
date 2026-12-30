@@ -26,6 +26,8 @@ var (
 )
 
 type library struct {
+	jf jellyfin.Jellyfin
+
 	width       int
 	height      int
 	artistWidth int
@@ -33,8 +35,6 @@ type library struct {
 	artistList   list.Model
 	trackList    list.Model
 	trackFocused bool
-
-	jf jellyfin.Jellyfin
 }
 
 func Library() library {
@@ -92,7 +92,7 @@ func (l library) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return l, nil
 				}
 
-				return l, playTrack(l.jf, selected)
+				return l, playTrack(selected)
 			}
 
 			selected, ok := l.artistList.SelectedItem().(*model.Artist)
@@ -230,19 +230,10 @@ func getTrackListItems(jf jellyfin.Jellyfin, artist *model.Artist) tea.Cmd {
 	}
 }
 
-func playTrack(jf jellyfin.Jellyfin, track *model.Track) tea.Cmd {
+func playTrack(track *model.Track) tea.Cmd {
 	return func() tea.Msg {
-		stream, mediaType, err := jf.Stream(track)
-		if err != nil {
-			return model.ErrMsg{
-				Err: err,
-			}
-		}
-
 		return model.PlayMsg{
-			Track:     track,
-			Stream:    stream,
-			MediaType: mediaType,
+			Track: track,
 		}
 	}
 }

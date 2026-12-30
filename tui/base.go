@@ -53,6 +53,8 @@ const (
 )
 
 type base struct {
+	jf jellyfin.Jellyfin
+
 	width  int
 	height int
 
@@ -69,13 +71,8 @@ type base struct {
 }
 
 func Base() (base, error) {
-	playerBar, err := PlayerBar()
-	if err != nil {
-		return base{}, err
-	}
-
 	ret := base{
-		playerBar: playerBar,
+		playerBar: PlayerBar(),
 		tabName: []string{
 			"Library",
 			"iPod",

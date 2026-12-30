@@ -16,12 +16,7 @@ import (
 	"github.com/donkahlero/galdr/player"
 )
 
-const (
-	playerTickInterval = 500 * time.Millisecond
-	artworkGap         = 2
-)
-
-type playerTickMsg struct{}
+const artworkGap = 2
 
 type playerBar struct {
 	jf     jellyfin.Jellyfin
@@ -41,28 +36,34 @@ type playerBar struct {
 	progress progress.Model
 }
 
-func PlayerBar() (playerBar, error) {
-	p, err := player.New()
-	if err != nil {
-		return playerBar{}, err
-	}
-
+func PlayerBar() playerBar {
 	return playerBar{
-		player: p,
 		status: model.StatusUnknown,
 		progress: progress.New(
 			progress.WithDefaultBlend(),
 			progress.WithoutPercentage(),
 		),
-	}, nil
+	}
 }
 
 func (p playerBar) Init() tea.Cmd {
-	return tea.Batch(playerTick(), tea.RequestImageSupport)
+	return tea.RequestImageSupport
 }
 
 func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case jellyfinReadyMsg:
+		p.jf = msg.jf
+
+		if p.player != nil {
+			return p, nil
+		}
+
+		return p, initPlayer(msg.jf)
+	case playerReadyMsg:
+		p.player = msg.player
+
+		return p, p.player.Cmd()
 	case tea.WindowSizeMsg:
 		p.width = msg.Width
 		p.height = msg.Height
@@ -78,20 +79,22 @@ func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.updateLayout()
 
 		return p, nil
-	case jellyfinReadyMsg:
-		p.jf = msg.jf
-
-		return p, nil
 	case model.PlayMsg:
-		if err := p.player.Play(msg.Stream, msg.MediaType); err != nil {
-			return p, func() tea.Msg {
-				return model.ErrMsg{Err: err}
-			}
+		if p.player == nil {
+			return p, nil
 		}
 
+		return p, play(p.player, msg.Track)
+	case model.PlayerStatusMsg:
+		p.elapsed = msg.Elapsed
+		p.total = msg.Total
+		p.status = msg.Status
+
+		return p, tea.Batch(p.player.Cmd(), p.progress.SetPercent(msg.Percent))
+	case model.PlayerNewSongMsg:
 		p.curr = msg.Track
 
-		return p, p.getArtwork(msg.Track)
+		return p, tea.Batch(p.player.Cmd(), p.getArtwork(msg.Track))
 	case model.ArtworkMsg:
 		if msg.Track != p.curr {
 			return p, nil
@@ -108,17 +111,12 @@ func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.updateLayout()
 
 		return p, nil
-	case playerTickMsg:
-		var percent float64
-		percent, p.elapsed, p.total = p.player.Position()
-
-		p.status = p.player.Status()
-
-		return p, tea.Batch(playerTick(), p.progress.SetPercent(percent))
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "space":
-			p.player.Toggle()
+			if p.player != nil {
+				p.player.Toggle()
+			}
 
 			return p, nil
 		default:
@@ -210,12 +208,6 @@ func formatDuration(d time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", s/60, s%60)
 }
 
-func playerTick() tea.Cmd {
-	return tea.Tick(playerTickInterval, func(time.Time) tea.Msg {
-		return playerTickMsg{}
-	})
-}
-
 func (p playerBar) getArtwork(track *model.Track) tea.Cmd {
 	if p.jf == nil || p.height <= 0 {
 		return nil
@@ -239,6 +231,37 @@ func (p playerBar) getArtwork(track *model.Track) tea.Cmd {
 		return model.ArtworkMsg{
 			Track:   track,
 			Artwork: artwork,
+		}
+	}
+}
+
+func play(pl player.Player, track *model.Track) tea.Cmd {
+	return func() tea.Msg {
+		if err := pl.Play(track); err != nil {
+			return model.ErrMsg{
+				Err: err,
+			}
+		}
+
+		return nil
+	}
+}
+
+type playerReadyMsg struct {
+	player player.Player
+}
+
+func initPlayer(jf jellyfin.Jellyfin) tea.Cmd {
+	return func() tea.Msg {
+		p, err := player.New(jf)
+		if err != nil {
+			return model.ErrMsg{
+				Err: err,
+			}
+		}
+
+		return playerReadyMsg{
+			player: p,
 		}
 	}
 }
