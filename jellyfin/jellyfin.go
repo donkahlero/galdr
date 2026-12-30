@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"path/filepath"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/spf13/viper"
@@ -28,6 +29,9 @@ type Jellyfin interface {
 	Artwork(track *model.Track, width, height int32) ([]byte, error)
 	Stream(track *model.Track) (io.ReadCloser, string, error)
 	Download(track *model.Track) error
+	ReportStart(track *model.Track) error
+	ReportProgress(track *model.Track, position time.Duration, paused bool) error
+	ReportStop(track *model.Track, position time.Duration) error
 }
 
 type jellyfin struct {
@@ -274,6 +278,58 @@ func fileName(header http.Header, fallback string) string {
 	}
 
 	return fallback
+}
+
+func (j *jellyfin) ReportStart(track *model.Track) error {
+	resp, err := j.client.ReportPlaybackStartWithResponse(context.Background(), ReportPlaybackStartJSONRequestBody{
+		ItemId:     &track.ID,
+		PlayMethod: new(DirectPlay),
+		CanSeek:    new(false),
+	})
+	if err != nil {
+		return fmt.Errorf("report start of %s: %w", track, err)
+	}
+
+	if resp.StatusCode() != http.StatusNoContent {
+		return fmt.Errorf("report start of %s: unexpected status %d", track, resp.StatusCode())
+	}
+
+	return nil
+}
+
+func (j *jellyfin) ReportProgress(track *model.Track, position time.Duration, paused bool) error {
+	resp, err := j.client.ReportPlaybackProgressWithResponse(context.Background(), ReportPlaybackProgressJSONRequestBody{
+		ItemId:        &track.ID,
+		PlayMethod:    new(DirectPlay),
+		CanSeek:       new(false),
+		IsPaused:      &paused,
+		PositionTicks: new(int64(position / 100)),
+	})
+	if err != nil {
+		return fmt.Errorf("report progress of %s: %w", track, err)
+	}
+
+	if resp.StatusCode() != http.StatusNoContent {
+		return fmt.Errorf("report progress of %s: unexpected status %d", track, resp.StatusCode())
+	}
+
+	return nil
+}
+
+func (j *jellyfin) ReportStop(track *model.Track, position time.Duration) error {
+	resp, err := j.client.ReportPlaybackStoppedWithResponse(context.Background(), ReportPlaybackStoppedJSONRequestBody{
+		ItemId:        &track.ID,
+		PositionTicks: new(int64(position / 100)),
+	})
+	if err != nil {
+		return fmt.Errorf("report stop of %s: %w", track, err)
+	}
+
+	if resp.StatusCode() != http.StatusNoContent {
+		return fmt.Errorf("report stop of %s: unexpected status %d", track, resp.StatusCode())
+	}
+
+	return nil
 }
 
 // decodeItems decodes the body manually, because the generated client only fills

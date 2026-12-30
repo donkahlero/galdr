@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/progress"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/google/uuid"
 
 	"github.com/donkahlero/galdr/jellyfin"
 	"github.com/donkahlero/galdr/model"
@@ -29,6 +31,10 @@ type playerBar struct {
 	curr        *model.Track
 	artwork     image.Image
 	artworkCols int
+
+	currSession uuid.UUID
+	statusChan  <-chan player.StatusMsg
+	errChan     <-chan error
 
 	status   player.Status
 	elapsed  time.Duration
@@ -63,7 +69,7 @@ func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case playerReadyMsg:
 		p.player = msg.player
 
-		return p, p.player.Cmd()
+		return p, nil
 	case tea.WindowSizeMsg:
 		p.width = msg.Width
 		p.height = msg.Height
@@ -84,17 +90,35 @@ func (p playerBar) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 
-		return p, play(p.player, msg.Track)
+		p.currSession, p.statusChan, p.errChan = p.player.Play(context.Background(), msg.Track)
+
+		return p, p.player.Cmd(p.currSession, p.statusChan, p.errChan)
 	case player.StatusMsg:
+		if msg.SessionID != p.currSession {
+			return p, nil
+		}
+
 		p.elapsed = msg.Elapsed
 		p.total = msg.Total
 		p.status = msg.Status
 
-		return p, tea.Batch(p.player.Cmd(), p.progress.SetPercent(msg.Percent))
+		return p, tea.Batch(p.player.Cmd(p.currSession, p.statusChan, p.errChan), p.progress.SetPercent(msg.Percent))
 	case player.NewSongMsg:
+		if msg.SessionID != p.currSession {
+			return p, nil
+		}
+
 		p.curr = msg.Track
 
-		return p, tea.Batch(p.player.Cmd(), p.getArtwork(msg.Track))
+		return p, tea.Batch(p.player.Cmd(p.currSession, p.statusChan, p.errChan), p.getArtwork(msg.Track))
+	case player.ErrorMsg:
+		if msg.SessionID != p.currSession {
+			return p, nil
+		}
+
+		return p, tea.Batch(p.player.Cmd(p.currSession, p.statusChan, p.errChan), func() tea.Msg {
+			return errMsg{err: msg.Err}
+		})
 	case artworkMsg:
 		if msg.track != p.curr {
 			return p, nil
@@ -232,18 +256,6 @@ func (p playerBar) getArtwork(track *model.Track) tea.Cmd {
 			track:   track,
 			artwork: artwork,
 		}
-	}
-}
-
-func play(pl player.Player, track *model.Track) tea.Cmd {
-	return func() tea.Msg {
-		if err := pl.Play(track); err != nil {
-			return errMsg{
-				err: err,
-			}
-		}
-
-		return nil
 	}
 }
 

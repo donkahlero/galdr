@@ -18,8 +18,6 @@ type track struct {
 
 func (t *track) close() {
 	t.once.Do(func() {
-		if err := t.streamer.Close(); err != nil {
-			// TODO: handle error
-		}
+		_ = t.streamer.Close()
 	})
 }

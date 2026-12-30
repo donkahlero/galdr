@@ -3,6 +3,8 @@ package player
 import (
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/donkahlero/galdr/model"
 )
 
@@ -11,13 +13,21 @@ type PlayMsg struct {
 }
 
 type StatusMsg struct {
-	Track   *model.Track
-	Status  Status
-	Percent float64
-	Elapsed time.Duration
-	Total   time.Duration
+	nu        bool
+	SessionID uuid.UUID
+	Track     *model.Track
+	Status    Status
+	Percent   float64
+	Elapsed   time.Duration
+	Total     time.Duration
 }
 
 type NewSongMsg struct {
-	Track *model.Track
+	SessionID uuid.UUID
+	Track     *model.Track
+}
+
+type ErrorMsg struct {
+	SessionID uuid.UUID
+	Err       error
 }

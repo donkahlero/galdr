@@ -1,17 +1,14 @@
 package player
 
 import (
-	"fmt"
-	"io"
+	"context"
 	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/google/uuid"
 	"github.com/gopxl/beep/v2"
-	"github.com/gopxl/beep/v2/flac"
-	"github.com/gopxl/beep/v2/mp3"
 	"github.com/gopxl/beep/v2/speaker"
-	"github.com/gopxl/beep/v2/wav"
 
 	"github.com/donkahlero/galdr/jellyfin"
 	"github.com/donkahlero/galdr/model"
@@ -24,6 +21,9 @@ const (
 	// tickInterval is the interval at which the player sends status
 	// updates.
 	tickInterval = 500 * time.Millisecond
+	// reportInterval is the minimum interval between progress reports to
+	// the Jellyfin server.
+	reportInterval = 10 * time.Second
 )
 
 var _ Player = (*player)(nil)
@@ -31,19 +31,18 @@ var _ Player = (*player)(nil)
 // Player is an interface for a music player that can play tracks, toggle
 // playback, and provide status updates.
 type Player interface {
-	Play(t *model.Track) error
+	Play(ctx context.Context, tracks ...*model.Track) (id uuid.UUID, status <-chan StatusMsg, errs <-chan error)
 	Toggle()
-	Cmd() tea.Cmd
+	Cmd(id uuid.UUID, nowPlaying <-chan StatusMsg, errChan <-chan error) tea.Cmd
 }
 
 type player struct {
 	jf jellyfin.Jellyfin
 
-	mu   sync.Mutex
-	curr *track
-	ctrl *beep.Ctrl
-
-	nuSong chan *model.Track
+	mu     sync.Mutex
+	curr   *track
+	ctrl   *beep.Ctrl
+	cancel context.CancelFunc
 }
 
 func New(jf jellyfin.Jellyfin) (Player, error) {
@@ -52,59 +51,220 @@ func New(jf jellyfin.Jellyfin) (Player, error) {
 	}
 
 	return &player{
-		jf:     jf,
-		nuSong: make(chan *model.Track, 1),
+		jf: jf,
 	}, nil
 }
 
 // Play starts playing the given track. It streams the track from the Jellyfin
 // server, decodes it, and plays it through the speaker. If another track is
 // currently playing, it stops that track before starting the new one.
-func (p *player) Play(t *model.Track) error {
-	stream, mediaType, err := p.jf.Stream(t)
-	if err != nil {
-		return err
-	}
+func (p *player) Play(ctx context.Context, tracks ...*model.Track) (
+	id uuid.UUID, status <-chan StatusMsg, errs <-chan error,
+) {
+	ctx, cancel := context.WithCancel(ctx)
 
-	streamer, format, err := decode(stream, mediaType)
-	if err != nil {
-		if cErr := stream.Close(); cErr != nil {
-			return cErr
-		}
-
-		return err
+	s := &session{
+		id:     uuid.New(),
+		ctx:    ctx,
+		status: make(chan StatusMsg),
+		errs:   make(chan error),
 	}
 
 	p.mu.Lock()
-	defer p.mu.Unlock()
 
-	speaker.Clear()
+	if p.cancel != nil {
+		p.cancel()
+	}
+
+	p.cancel = cancel
 
 	if p.curr != nil {
+		stopped := p.curr.track
+		_, elapsed, _ := p.position(p.curr)
+
+		speaker.Clear()
 		p.curr.close()
+		p.curr = nil
+		p.ctrl = nil
+
+		s.run(func() {
+			if err := p.jf.ReportStop(stopped, elapsed); err != nil {
+				s.sendErr(err)
+			}
+		})
 	}
 
-	p.curr = &track{
-		track:    t,
-		streamer: streamer,
-		format:   format,
+	p.mu.Unlock()
+
+	s.run(func() { p.play(s, tracks) })
+	s.run(func() { p.watch(s) })
+
+	go func() {
+		s.wg.Wait()
+		close(s.status)
+		close(s.errs)
+	}()
+
+	return s.id, s.status, s.errs
+}
+
+func (p *player) play(s *session, tracks []*model.Track) {
+	for _, t := range tracks {
+		if s.ctx.Err() != nil {
+			return
+		}
+
+		stream, mediaType, err := p.jf.Stream(t)
+		if err != nil {
+			s.sendErr(err)
+
+			continue
+		}
+
+		streamer, format, err := decode(stream, mediaType)
+		if err != nil {
+			if cErr := stream.Close(); cErr != nil {
+				s.sendErr(cErr)
+			}
+
+			s.sendErr(err)
+
+			continue
+		}
+
+		t := &track{
+			track:    t,
+			streamer: streamer,
+			format:   format,
+		}
+		done := make(chan struct{})
+
+		p.mu.Lock()
+
+		if s.ctx.Err() != nil {
+			p.mu.Unlock()
+			t.close()
+
+			return
+		}
+
+		p.curr = t
+		p.ctrl = &beep.Ctrl{
+			Streamer: beep.Seq(
+				beep.Resample(4, format.SampleRate, sampleRate, streamer),
+				beep.Callback(func() { close(done) }),
+			),
+		}
+		speaker.Play(p.ctrl)
+
+		msg := p.statusMsg(true)
+
+		p.mu.Unlock()
+
+		if !s.sendStatus(msg) {
+			return
+		}
+
+		if err := p.jf.ReportStart(t.track); err != nil {
+			s.sendErr(err)
+		}
+
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-done:
+		}
+
+		p.mu.Lock()
+
+		if s.ctx.Err() != nil {
+			p.mu.Unlock()
+
+			return
+		}
+
+		_, elapsed, _ := p.position(t)
+		t.close()
+		p.curr = nil
+		p.ctrl = nil
+
+		p.mu.Unlock()
+
+		if err := p.jf.ReportStop(t.track, elapsed); err != nil {
+			s.sendErr(err)
+		}
 	}
-	p.ctrl = &beep.Ctrl{
-		Streamer: beep.Seq(
-			beep.Resample(4, format.SampleRate, sampleRate, streamer),
-			beep.Callback(p.curr.close),
-		),
+}
+
+func (p *player) watch(s *session) {
+	ticker := time.NewTicker(tickInterval)
+	defer ticker.Stop()
+
+	var lastReport time.Time
+	var lastStatus Status
+
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+
+		p.mu.Lock()
+
+		if s.ctx.Err() != nil {
+			p.mu.Unlock()
+
+			return
+		}
+
+		msg := p.statusMsg(false)
+
+		p.mu.Unlock()
+
+		if !s.sendStatus(msg) {
+			return
+		}
+
+		if msg.Track == nil {
+			continue
+		}
+
+		if msg.Status == lastStatus && time.Since(lastReport) < reportInterval {
+			continue
+		}
+
+		lastStatus = msg.Status
+		lastReport = time.Now()
+
+		if err := p.jf.ReportProgress(msg.Track, msg.Elapsed, msg.Status == StatusPaused); err != nil {
+			s.sendErr(err)
+		}
+	}
+}
+
+func (p *player) statusMsg(nu bool) StatusMsg {
+	if p.curr == nil {
+		return StatusMsg{
+			Status: StatusStopped,
+		}
 	}
 
-	select {
-	case <-p.nuSong:
-	default:
+	status := StatusPlaying
+	if p.ctrl.Paused {
+		status = StatusPaused
 	}
-	p.nuSong <- t
 
-	speaker.Play(p.ctrl)
+	percent, elapsed, total := p.position(p.curr)
 
-	return nil
+	return StatusMsg{
+		nu:      nu,
+		Track:   p.curr.track,
+		Status:  status,
+		Percent: percent,
+		Elapsed: elapsed,
+		Total:   total,
+	}
 }
 
 // Toggle pauses or resumes playback of the current track. If no track is
@@ -123,79 +283,65 @@ func (p *player) Toggle() {
 }
 
 // Cmd returns a command that sends status updates and new song notifications.
-func (p *player) Cmd() tea.Cmd {
+func (p *player) Cmd(id uuid.UUID, nowPlaying <-chan StatusMsg, errChan <-chan error) tea.Cmd {
+	if nowPlaying == nil && errChan == nil {
+		return nil
+	}
+
 	return func() tea.Msg {
-		select {
-		case <-time.After(tickInterval):
-			p.mu.Lock()
-			defer p.mu.Unlock()
+		for nowPlaying != nil || errChan != nil {
+			select {
+			case status, ok := <-nowPlaying:
+				if !ok {
+					nowPlaying = nil
 
-			percent, elapsed, total := p.position()
+					continue
+				}
 
-			var t *model.Track
-			if p.curr != nil {
-				t = p.curr.track
-			}
+				if status.nu {
+					return NewSongMsg{
+						SessionID: id,
+						Track:     status.Track,
+					}
+				}
 
-			return StatusMsg{
-				Track:   t,
-				Status:  p.status(),
-				Percent: percent,
-				Elapsed: elapsed,
-				Total:   total,
-			}
-		case t := <-p.nuSong:
-			return NewSongMsg{
-				Track: t,
+				return status
+			case err, ok := <-errChan:
+				if !ok {
+					errChan = nil
+
+					continue
+				}
+
+				return ErrorMsg{
+					SessionID: id,
+					Err:       err,
+				}
 			}
 		}
+
+		return nil
 	}
 }
 
-func (p *player) status() Status {
-	switch {
-	case p.curr == nil:
-		return StatusStopped
-	case p.ctrl.Paused:
-		return StatusPaused
-	case !p.ctrl.Paused:
-		return StatusPlaying
-	default:
-		return StatusUnknown
-	}
-}
-
-func (p *player) position() (float64, time.Duration, time.Duration) {
-	if p.curr == nil {
+func (p *player) position(t *track) (float64, time.Duration, time.Duration) {
+	if t == nil {
 		return 0.0, time.Duration(0), time.Duration(0)
 	}
 
 	speaker.Lock()
-	pos := p.curr.streamer.Position()
-	length := p.curr.streamer.Len()
+	pos := t.streamer.Position()
+	length := t.streamer.Len()
 	speaker.Unlock()
 
-	elapsed := p.curr.format.SampleRate.D(pos)
+	elapsed := t.format.SampleRate.D(pos)
 
 	if length <= 0 {
 		return 0, elapsed, 0
 	}
 
 	percent := min(1, max(0, float64(pos)/float64(length)))
-	total := p.curr.format.SampleRate.D(length)
+	total := t.format.SampleRate.D(length)
 
 	return percent, elapsed, total
-}
-
-func decode(rc io.ReadCloser, mediaType string) (beep.StreamSeekCloser, beep.Format, error) {
-	switch mediaType {
-	case "audio/flac", "audio/x-flac":
-		return flac.Decode(rc)
-	case "audio/mpeg", "audio/mp3":
-		return mp3.Decode(rc)
-	case "audio/wav", "audio/x-wav", "audio/wave":
-		return wav.Decode(rc)
-	}
-
-	return nil, beep.Format{}, fmt.Errorf("unsupported media type %q", mediaType)
 }
