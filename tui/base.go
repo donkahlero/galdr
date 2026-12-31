@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -31,16 +30,13 @@ var (
 		Padding(0, 1)
 	inactiveTabStyle = activeTabStyle.
 		Border(inactiveTabBorder, true)
-	popupStyle = lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(highlightColor).
-		Padding(1, 2)
 	playerBoxStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(highlightColor).
 		Padding(1, 1).
 		Margin(0, 0)
 	statusBarStyle = lipgloss.NewStyle()
+	errorStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("196"))
 
 	tabGap       = lipgloss.NewStyle().Foreground(highlightColor)
 	tabRowHeight = lipgloss.Height(activeTabStyle.Render(""))
@@ -63,8 +59,6 @@ type Base struct {
 	playerBar    tea.Model
 	playerHeight int
 
-	popup tea.Model
-
 	errs []error
 
 	tabActive  int
@@ -78,14 +72,16 @@ func TUI() (Base, error) {
 		playerBar: newPlayerBar(),
 		tabName: []string{
 			"Library",
+			"⚙",
 		},
 		tabContent: []tea.Model{
 			newLibrary(),
+			newSettings(),
 		},
 	}
 
 	if !config.Complete() {
-		ret.popup = newConfigWizard()
+		ret.tabActive = len(ret.tabName) - 1
 	}
 
 	return ret, nil
@@ -98,9 +94,7 @@ func (b Base) Init() tea.Cmd {
 		cmds[i] = model.Init()
 	}
 
-	if b.popup != nil {
-		cmds = append(cmds, b.popup.Init())
-	} else {
+	if config.Complete() {
 		cmds = append(cmds, connectJellyfin)
 	}
 
@@ -131,27 +125,17 @@ func (b Base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		})
 
 		return b, tea.Batch(b.updateAllTabs(childMsg), playerBarCmd)
-	case configSavedMsg:
-		b.popup = nil
-
-		return b, connectJellyfin
 	case errMsg:
-		if errors.Is(msg.err, errWizard) {
-			var initCmd tea.Cmd
-			if b.popup == nil {
-				b.popup = newConfigWizard()
-				initCmd = b.popup.Init()
-			}
-
-			var popupCmd tea.Cmd
-			b.popup, popupCmd = b.popup.Update(msg)
-
-			return b, tea.Batch(initCmd, popupCmd)
-		}
-
 		b.errs = append(b.errs, msg.err)
 
 		return b, timeoutErr()
+	case infoMsg:
+		// do nothing yet
+		return b, nil
+	case cancelMsg:
+		b.tabActive = 0
+
+		return b, nil
 	case errorTimeoutMsg:
 		if len(b.errs) > 0 {
 			b.errs = b.errs[1:]
@@ -163,34 +147,24 @@ func (b Base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return b, tea.Quit
 		}
 
-		if b.popup != nil {
-			if msg.String() == "esc" {
-				return b, tea.Quit
-			}
-
-			return b.updatePopup(msg)
-		}
-
 		if c, ok := b.tabContent[b.tabActive].(inputCapturer); ok && c.CapturesInput() {
 			return b.updateFocused(msg)
 		}
 
 		switch msg.String() {
-		case "esc":
-			return b, tea.Quit
 		case "space":
 			var cmd tea.Cmd
 			b.playerBar, cmd = b.playerBar.Update(msg)
 
 			return b, cmd
-		case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-			selected, _ := strconv.ParseInt(msg.String(), 10, 64)
+		case "0":
+			b.tabActive = len(b.tabName) - 1
 
-			if int(selected) >= len(b.tabName) {
-				b.tabActive = len(b.tabName) - 1
-			} else {
-				b.tabActive = int(selected) - 1
-			}
+			return b, nil
+		case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+			selected, _ := strconv.Atoi(msg.String())
+
+			b.tabActive = max(0, min(selected, len(b.tabName)-1)-1)
 
 			return b, nil
 		}
@@ -198,15 +172,10 @@ func (b Base) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return b.updateFocused(msg)
 	}
 
-	var popupCmd tea.Cmd
-	if b.popup != nil {
-		b.popup, popupCmd = b.popup.Update(msg)
-	}
-
 	var playerBarCmd tea.Cmd
 	b.playerBar, playerBarCmd = b.playerBar.Update(msg)
 
-	return b, tea.Batch(popupCmd, b.updateAllTabs(msg), playerBarCmd)
+	return b, tea.Batch(b.updateAllTabs(msg), playerBarCmd)
 }
 
 // updateAllTabs updates all child models displayed as tabs with the given
@@ -218,15 +187,6 @@ func (b Base) updateAllTabs(msg tea.Msg) tea.Cmd {
 	}
 
 	return tea.Batch(cmds...)
-}
-
-// updatePopup updates the popup model with the given message and returns a
-// batch command that runs the popup's Update command.
-func (b Base) updatePopup(msg tea.Msg) (tea.Model, tea.Cmd) {
-	var cmd tea.Cmd
-	b.popup, cmd = b.popup.Update(msg)
-
-	return b, cmd
 }
 
 // updateFocused updates the currently focused child model with the given
@@ -269,19 +229,19 @@ func (b Base) View() tea.View {
 			border.BottomLeft = "├"
 		}
 
-		if isLast && gapWidth <= 0 {
+		if isLast {
 			if isActive {
 				border.BottomRight = "│"
 			} else {
 				border.BottomRight = "┤"
 			}
+
+			if gapWidth > 0 {
+				renderedTabs = append(renderedTabs, renderTabGap(gapWidth))
+			}
 		}
 		style = style.Border(border)
 		renderedTabs = append(renderedTabs, style.Render(t))
-	}
-
-	if gapWidth > 0 {
-		renderedTabs = append(renderedTabs, renderTabGap(gapWidth))
 	}
 
 	row := lipgloss.JoinHorizontal(lipgloss.Bottom, renderedTabs...)
@@ -309,23 +269,17 @@ func (b Base) View() tea.View {
 
 	view := baseStyle.Render(lipgloss.JoinVertical(lipgloss.Left, row, content, player, statusBar))
 
-	if b.popup != nil {
-		view = overlayCentered(view, popupStyle.Render(b.popup.View().Content))
-	}
-
 	v := tea.NewView(view)
 	v.AltScreen = true
 
-	if b.popup == nil {
-		x := baseStyle.GetPaddingLeft() + playerBoxStyle.GetBorderLeftSize() + playerBoxStyle.GetPaddingLeft()
-		y := baseStyle.GetPaddingTop() + lipgloss.Height(row) + lipgloss.Height(content) +
-			playerBoxStyle.GetBorderTopSize() + playerBoxStyle.GetPaddingTop()
+	x := baseStyle.GetPaddingLeft() + playerBoxStyle.GetBorderLeftSize() + playerBoxStyle.GetPaddingLeft()
+	y := baseStyle.GetPaddingTop() + lipgloss.Height(row) + lipgloss.Height(content) +
+		playerBoxStyle.GetBorderTopSize() + playerBoxStyle.GetPaddingTop()
 
-		for _, img := range playerView.Images {
-			img.X += x
-			img.Y += y
-			v.Images = append(v.Images, img)
-		}
+	for _, img := range playerView.Images {
+		img.X += x
+		img.Y += y
+		v.Images = append(v.Images, img)
 	}
 
 	return v
@@ -358,19 +312,7 @@ func connectJellyfin() tea.Msg {
 	}
 }
 
-// overlayCentered overlays the foreground string on top of the background
-// string, centered both horizontally and vertically.
-func overlayCentered(background, foreground string) string {
-	x := max(0, (lipgloss.Width(background)-lipgloss.Width(foreground))/2)
-	y := max(0, (lipgloss.Height(background)-lipgloss.Height(foreground))/2)
-
-	return lipgloss.NewCompositor(
-		lipgloss.NewLayer(background),
-		lipgloss.NewLayer(foreground).X(x).Y(y).Z(1),
-	).Render()
-}
-
-// renderTabGap extends the tab row's bottom line to the window's right edge.
+// renderTabGap fills the tab row's bottom line between the tabs and the settings tab.
 func renderTabGap(width int) string {
 	blank := strings.Repeat(" ", width)
 	lines := make([]string, tabRowHeight)
@@ -379,7 +321,7 @@ func renderTabGap(width int) string {
 		lines[i] = blank
 	}
 
-	lines[len(lines)-1] = strings.Repeat("─", width-1) + lipgloss.RoundedBorder().TopRight
+	lines[len(lines)-1] = strings.Repeat("─", width)
 
 	return tabGap.Render(strings.Join(lines, "\n"))
 }

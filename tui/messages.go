@@ -6,9 +6,15 @@ import (
 	"github.com/donkahlero/galdr/model"
 )
 
+type infoMsg struct {
+	info string
+}
+
 type errMsg struct {
 	err error
 }
+
+type cancelMsg struct{}
 
 type errorTimeoutMsg struct{}
 

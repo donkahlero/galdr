@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	KeyJellyfinURL  = "jellyfin_url"
-	KeyJellyfinUser = "jellyfin_user"
-	KeyJellyfinPass = "jellyfin_pass"
+	KeyJellyfinActive = "jellyfin"
+	KeyJellyfinURL    = "jellyfin_url"
+	KeyJellyfinUser   = "jellyfin_user"
+	KeyJellyfinPass   = "jellyfin_pass"
 
 	dirName  = ".galdr"
 	fileName = "config"
@@ -64,6 +65,7 @@ func SaveJellyfin(url, user, pass string) error {
 		return err
 	}
 
+	viper.Set(KeyJellyfinActive, true)
 	viper.Set(KeyJellyfinURL, url)
 	viper.Set(KeyJellyfinUser, user)
 	viper.Set(KeyJellyfinPass, pass)

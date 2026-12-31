@@ -46,6 +46,7 @@ func newLibrary() library {
 	artistList.Title = "Artists"
 	artistList.SetShowHelp(false)
 	artistList.SetShowStatusBar(false)
+	artistList.DisableQuitKeybindings()
 	artistList.Styles.TitleBar = artistList.Styles.TitleBar.PaddingLeft(0)
 	artistList.Styles.Title = listTitleStyle
 
@@ -53,6 +54,7 @@ func newLibrary() library {
 	trackList.Title = "Tracks"
 	trackList.SetShowHelp(true)
 	trackList.SetShowStatusBar(false)
+	trackList.DisableQuitKeybindings()
 	trackList.Styles.TitleBar = trackList.Styles.TitleBar.PaddingLeft(0)
 	trackList.Styles.Title = listTitleStyle
 
